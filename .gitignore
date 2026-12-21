@@ -1,0 +1,11 @@
+# Python bytecode
+__pycache__/
+*.py[cod]
+
+# Local backups (keep directory placeholder only)
+backups/*
+!backups/.gitkeep
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
