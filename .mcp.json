@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "tiptop": {
+      "type": "stdio",
+      "command": "python",
+      "args": ["tiptop.py", "mcp"]
+    }
+  }
+}

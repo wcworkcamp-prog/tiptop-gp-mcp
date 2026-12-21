@@ -1,0 +1,19 @@
+{
+  "host": "10.10.10.10",
+  "user": "tiptop",
+  "hostkey": "",
+  "plink": "C:\\Program Files\\PuTTY\\plink.exe",
+  "default_env": "toptest",
+  "envs": {
+    "toptest": {"profile": "/u1/usr/profile/profile.toptest", "root": "/u1/toptest", "writable": true},
+    "topstd":  {"profile": "/u1/usr/profile/profile.topstd",  "root": "/u1/topstd",  "writable": false},
+    "topprod": {"profile": "/u1/usr/profile/profile.topprod", "root": "/u1/topprod", "writable": false}
+  },
+  "genero_dev": "/u1/genero.dev",
+  "remote_helper_dir": "/u1/usr/tiptop/.claude_tiptop",
+  "work_dir": "work",
+  "backup_dir": "backups",
+  "log_dir": "logs",
+  "command_timeout": 180,
+  "max_output_chars": 60000
+}

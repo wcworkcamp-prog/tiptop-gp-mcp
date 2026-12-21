@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TIPTOP GP5.0 × Claude Code 使用說明</title>
+<style>
+  :root{
+    --bg:#f4f5f7; --card:#ffffff; --line:#e3e5e9; --line-soft:#eef0f3;
+    --ink:#1f2329; --ink-2:#4a515c; --ink-3:#7a828e;
+    --accent:#3a4452; --code-bg:#f7f8fa;
+    --ok:#2f7d4f; --ok-bg:#eaf5ee; --warn:#a1580c; --warn-bg:#fdf3e7; --no:#a33a3a; --no-bg:#fbeceb;
+    --radius:10px;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth; scroll-padding-top:24px}
+  body{margin:0; background:var(--bg); color:var(--ink);
+    font:15px/1.7 "Segoe UI","Microsoft JhengHei","PingFang TC","Noto Sans TC",sans-serif;
+    -webkit-font-smoothing:antialiased}
+  .wrap{max-width:1120px; margin:0 auto; padding:40px 24px 64px; display:grid; grid-template-columns:220px 1fr; gap:32px}
+  header.hero{grid-column:1/-1; padding:8px 0 8px}
+  .eyebrow{font-size:12px; letter-spacing:.12em; text-transform:uppercase; color:var(--ink-3)}
+  h1{font-size:28px; line-height:1.3; margin:6px 0 10px; font-weight:650; letter-spacing:-.01em}
+  .lead{color:var(--ink-2); max-width:760px; margin:0}
+  .meta{display:flex; flex-wrap:wrap; gap:8px; margin-top:16px}
+  .chip{font-size:12.5px; color:var(--ink-2); background:var(--card); border:1px solid var(--line); border-radius:999px; padding:3px 11px}
+
+  nav.toc{position:sticky; top:24px; align-self:start; font-size:14px}
+  nav.toc .ttl{font-size:12px; letter-spacing:.1em; color:var(--ink-3); margin:0 0 8px 12px}
+  nav.toc a{display:block; padding:6px 12px; color:var(--ink-2); text-decoration:none; border-left:2px solid transparent}
+  nav.toc a:hover{color:var(--ink); border-left-color:var(--line); background:#eceef1}
+
+  main{min-width:0}
+  section{background:var(--card); border:1px solid var(--line); border-radius:var(--radius); padding:26px 30px; margin-bottom:20px;
+    box-shadow:0 1px 2px rgba(20,24,31,.04)}
+  h2{font-size:19px; margin:0 0 4px; font-weight:650; display:flex; align-items:center; gap:10px}
+  h2 .n{font-size:12px; font-weight:600; color:var(--ink-3); border:1px solid var(--line); border-radius:6px; padding:1px 7px}
+  .sub{color:var(--ink-3); font-size:13.5px; margin:0 0 18px}
+  h3{font-size:15px; margin:22px 0 8px; font-weight:650}
+  p{margin:0 0 12px}
+  ul,ol{margin:0 0 12px; padding-left:22px} li{margin:4px 0}
+  a{color:var(--accent)}
+
+  table{width:100%; border-collapse:collapse; font-size:14px; margin:4px 0 8px}
+  th,td{text-align:left; padding:9px 12px; border-bottom:1px solid var(--line-soft); vertical-align:top}
+  th{font-weight:600; color:var(--ink-2); background:#f8f9fa; border-bottom:1px solid var(--line); font-size:13px}
+  tr:last-child td{border-bottom:none}
+  td:first-child, td code{white-space:nowrap}
+  .tbl{border:1px solid var(--line); border-radius:8px; overflow:hidden; overflow-x:auto}
+
+  code{font-family:"Cascadia Mono",Consolas,"Courier New",monospace; font-size:13px; background:var(--code-bg); border:1px solid var(--line-soft); border-radius:5px; padding:1px 6px}
+  .cmd{position:relative; background:var(--code-bg); border:1px solid var(--line); border-radius:8px; padding:12px 84px 12px 16px; margin:8px 0 14px;
+    font-family:"Cascadia Mono",Consolas,monospace; font-size:13.5px; white-space:pre-wrap; word-break:break-all; color:var(--ink)}
+  .cmd .c{color:var(--ink-3)}
+  .copy{position:absolute; top:8px; right:8px; font:12px "Segoe UI","Microsoft JhengHei",sans-serif; color:var(--ink-2); background:#fff; border:1px solid var(--line); border-radius:6px; padding:3px 10px; cursor:pointer}
+  .copy:hover{border-color:#c9cdd3; color:var(--ink)}
+
+  .steps{list-style:none; padding:0; margin:0; counter-reset:s}
+  .steps>li{position:relative; padding:0 0 18px 44px; margin:0; counter-increment:s}
+  .steps>li::before{content:counter(s); position:absolute; left:0; top:0; width:28px; height:28px; border-radius:50%;
+    background:#fff; border:1px solid var(--line); color:var(--ink-2); font-size:13px; font-weight:600; display:grid; place-items:center}
+  .steps>li:not(:last-child)::after{content:""; position:absolute; left:13.5px; top:32px; bottom:4px; width:1px; background:var(--line)}
+  .steps b{display:block; font-weight:600; margin-bottom:2px}
+
+  .flow{display:flex; flex-wrap:wrap; align-items:stretch; gap:8px; margin:6px 0 14px}
+  .flow .box{flex:1 1 140px; border:1px solid var(--line); border-radius:8px; padding:10px 12px; background:#fafbfc}
+  .flow .box b{display:block; font-size:13.5px} .flow .box span{font-size:12.5px; color:var(--ink-3)}
+  .flow .arr{align-self:center; color:var(--ink-3)}
+
+  .tag{display:inline-block; font-size:12px; font-weight:600; border-radius:5px; padding:1px 8px}
+  .ok{color:var(--ok); background:var(--ok-bg)} .warn{color:var(--warn); background:var(--warn-bg)} .no{color:var(--no); background:var(--no-bg)}
+  .ro{color:var(--ink-2); background:#eef0f3}
+
+  .note{border:1px solid var(--line); border-left:3px solid var(--ink-3); background:#fafbfc; border-radius:6px; padding:10px 14px; margin:10px 0; font-size:14px; color:var(--ink-2)}
+  .note.important{border-left-color:var(--warn); background:var(--warn-bg); color:#5b3a12}
+  .grid2{display:grid; grid-template-columns:1fr 1fr; gap:14px}
+  .prompt{border:1px solid var(--line); border-radius:8px; padding:10px 14px; background:#fafbfc}
+  .prompt q{display:block; font-weight:500; quotes:"「" "」"} .prompt span{font-size:12.5px; color:var(--ink-3)}
+  footer{grid-column:2; color:var(--ink-3); font-size:12.5px; text-align:right}
+
+  @media (max-width:860px){
+    .wrap{grid-template-columns:1fr; padding:24px 16px 48px} nav.toc{display:none} footer{grid-column:1}
+    section{padding:20px 18px} .grid2{grid-template-columns:1fr}
+  }
+  @media print{
+    body{background:#fff} nav.toc,.copy{display:none} .wrap{grid-template-columns:1fr}
+    section{box-shadow:none; break-inside:avoid}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="hero">
+  <div class="eyebrow">資訊部 · ERP 開發工具</div>
+  <h1>TIPTOP GP5.0 × Claude Code 使用說明</h1>
+  <p class="lead">讓 Claude 直接在 AP 主機上查詢、修改、編譯（r.c2）、連結（r.l2）TIPTOP 4GL 程式與畫面，並以唯讀方式查詢資料庫。每個人安裝一次，之後用中文描述需求即可。</p>
+  <div class="meta">
+    <span class="chip">AP 10.10.10.10 (tiptop-ap)</span>
+    <span class="chip">Genero 2.02</span>
+    <span class="chip">預設環境 toptest</span>
+    <span class="chip">密碼各自設定・不共用</span>
+  </div>
+</header>
+
+<nav class="toc">
+  <div class="ttl">目錄</div>
+  <a href="#req">系統需求</a>
+  <a href="#install">安裝步驟</a>
+  <a href="#use">開始使用</a>
+  <a href="#flow">修改流程</a>
+  <a href="#tools">工具一覽</a>
+  <a href="#env">環境與權限</a>
+  <a href="#rules">安全規範</a>
+  <a href="#update">更新</a>
+  <a href="#faq">疑難排解</a>
+</nav>
+
+<main>
+
+<section id="req">
+  <h2><span class="n">01</span>系統需求</h2>
+  <p class="sub">安裝前請先確認以下項目。</p>
+  <div class="tbl"><table>
+    <tr><th>項目</th><th>需求</th><th>確認方式</th></tr>
+    <tr><td>作業系統</td><td>Windows 10 / 11</td><td>—</td></tr>
+    <tr><td>Claude Code</td><td>桌面版（Code 分頁）或 CLI，已登入公司帳號</td><td>可開啟 Claude Code</td></tr>
+    <tr><td>Python</td><td>3.10 以上，安裝時勾選 <b>Add python.exe to PATH</b>，只需標準函式庫</td><td><code>python --version</code></td></tr>
+    <tr><td>PuTTY</td><td>需要 <code>plink.exe</code>（預設 <code>C:\Program Files\PuTTY\</code>，或在 PATH 上）</td><td><code>plink -V</code></td></tr>
+    <tr><td>Git</td><td>Git for Windows</td><td><code>git --version</code></td></tr>
+    <tr><td>網路</td><td>可連到 AP 主機 10.10.10.10 (tiptop-ap)（SSH 22 埠）</td><td>—</td></tr>
+    <tr><td>帳號</td><td>AP 主機 <code>tiptop</code> 帳號的密碼，請向資訊部負責人個別索取</td><td>—</td></tr>
+  </table></div>
+</section>
+
+<section id="install">
+  <h2><span class="n">02</span>安裝步驟</h2>
+  <p class="sub">每位同事、每個 Windows 帳號做一次，約 5 分鐘。</p>
+  <ol class="steps">
+    <li><b>取得工具</b>放在本機資料夾（範例為 <code>D:\TIPTOP</code>，路徑可自訂）。取得後先在 <code>tiptop.config.json</code> 填入實際的 <code>host</code> 與 <code>hostkey</code>。
+      <div class="cmd">git clone https://github.com/wcworkcamp-prog/tiptop-gp-mcp.git D:\TIPTOP</div></li>
+    <li><b>設定自己的 SSH 密碼</b>密碼以 Windows DPAPI 加密，存在 <code>%APPDATA%\tiptop-claude\</code>，只有你本人的 Windows 帳號能解開。
+      <div class="cmd">cd D:\TIPTOP
+python tiptop.py setup</div></li>
+    <li><b>測試連線</b>畫面會列出 <code>HOST</code>、<code>TOP</code>、<code>CUST</code>、<code>FGLCOMP</code> 等資訊即表示成功。
+      <div class="cmd">python tiptop.py info</div></li>
+    <li><b>開啟 Claude Code</b>桌面版選擇資料夾 <code>D:\TIPTOP</code>；CLI 則在該資料夾執行 <code>claude</code>。第一次會詢問是否啟用 <code>tiptop</code> MCP server，請選擇<b>允許</b>。<code>tiptop-4gl</code> skill 會自動載入。</li>
+    <li><b>（選用）減少確認提示</b>把 README 中的權限清單貼到 <code>.claude\settings.local.json</code>，常用工具就不會每次詢問。<code>shell</code>、<code>restore</code>、<code>copy_to_cust</code> 與 <code>compile_schema</code> 建議保留每次確認。</li>
+  </ol>
+</section>
+
+<section id="use">
+  <h2><span class="n">03</span>開始使用</h2>
+  <p class="sub">直接用中文描述需求，Claude 會自行選用工具。以下為常見問法。</p>
+  <div class="grid2">
+    <div class="prompt"><q>aapt110 連結了哪些 4GL？客製的是哪一支？</q><span>查詢程式結構（program）</span></div>
+    <div class="prompt"><q>找出所有呼叫 s_upd_apa 的程式</q><span>搜尋原始碼（grep）</span></div>
+    <div class="prompt"><q>列出 apa_file 的欄位與中文名稱</q><span>表格說明（table）</span></div>
+    <div class="prompt"><q>查 2026/11 未沖帳的應付單前 20 筆</q><span>唯讀 SQL（sql）</span></div>
+    <div class="prompt"><q>在 saapt110 單身新增檢查：數量不可為負，改完編譯連結</q><span>修改 → build</span></div>
+    <div class="prompt"><q>這支編譯錯誤 -4369，幫我修好</q><span>解析錯誤並修正</span></div>
+  </div>
+  <div class="note">需求越具體越好：寫出<b>程式代號</b>、<b>欄位</b>、<b>規則</b>與<b>修改單號</b>（例如 FUN-2612001），Claude 會依現有註解慣例標記修改處。</div>
+</section>
+
+<section id="flow">
+  <h2><span class="n">04</span>修改流程</h2>
+  <p class="sub">所有程式修改都依這個順序進行，每一步都可追溯、可還原。</p>
+  <div class="flow">
+    <div class="box"><b>① 定位</b><span>program / find / grep</span></div><div class="arr">→</div>
+    <div class="box"><b>② 下載</b><span>pull 到本機 work\</span></div><div class="arr">→</div>
+    <div class="box"><b>③ 修改</b><span>編輯本機檔、diff 檢視</span></div><div class="arr">→</div>
+    <div class="box"><b>④ 建置</b><span>build：上傳 → r.c2 → r.l2</span></div><div class="arr">→</div>
+    <div class="box"><b>⑤ 回報</b><span>變更內容與編譯結果</span></div>
+  </div>
+  <ul>
+    <li><b>客製優先</b>：同時有 <code>aap</code> 與 <code>cap</code> 時改 <code>$CUST</code> 的客製版，不動 <code>$TOP</code> 標準程式（工具預設會拒絕）。還沒有客製版時，請 Claude 用 <code>copy_to_cust</code> 建立，再到 <code>p_link</code> 把模組改成客製模組。</li>
+    <li><b>衝突保護</b>：若主機上的檔案在你 pull 之後被別人改過，push 會拒絕，避免覆蓋他人修改。</li>
+    <li><b>自動備份</b>：每次上傳前，主機原檔都會備份到 <code>backups\</code>，可用 <code>restore</code> 還原。</li>
+    <li><b>畫面</b>：修改 <code>.4fd</code> / <code>.per</code> 後 push，再執行 <code>compile_form</code>。</li>
+  </ul>
+</section>
+
+<section id="tools">
+  <h2><span class="n">05</span>工具一覽</h2>
+  <p class="sub">MCP 工具名稱為 <code>mcp__tiptop__&lt;名稱&gt;</code>；也可在命令列執行 <code>python tiptop.py &lt;名稱&gt; key=value</code>。</p>
+  <div class="tbl"><table>
+    <tr><th>類別</th><th>工具</th><th>用途</th><th>性質</th></tr>
+    <tr><td>連線</td><td><code>info</code></td><td>檢查連線，顯示環境路徑與 Genero 版本</td><td><span class="tag ro">唯讀</span></td></tr>
+    <tr><td rowspan="4">查詢原始碼</td><td><code>find</code></td><td>依程式 / 畫面代號找檔案</td><td><span class="tag ro">唯讀</span></td></tr>
+    <tr><td><code>grep</code></td><td>全文搜尋原始碼</td><td><span class="tag ro">唯讀</span></td></tr>
+    <tr><td><code>read</code></td><td>直接讀取主機檔案（不下載）</td><td><span class="tag ro">唯讀</span></td></tr>
+    <tr><td><code>lint</code></td><td>檢查程式撰寫規範（Tab、縮排、註解、客製路徑）</td><td><span class="tag ro">唯讀</span></td></tr>
+    <tr><td rowspan="4">資料庫</td><td><code>program</code></td><td>程式名稱、執行指令、連結的所有 4GL</td><td><span class="tag ro">唯讀</span></td></tr>
+    <tr><td><code>table</code></td><td>欄位、型態、主鍵、中文欄位名</td><td><span class="tag ro">唯讀</span></td></tr>
+    <tr><td><code>sql</code></td><td>單一 SELECT / WITH 查詢，預設最多 200 筆</td><td><span class="tag ro">唯讀</span></td></tr>
+    <tr><td><code>dict</code></td><td>反向連結、錯誤訊息、開窗查詢、模組、畫面設定</td><td><span class="tag ro">唯讀</span></td></tr>
+    <tr><td rowspan="4">本機鏡像</td><td><code>pull</code></td><td>下載到 <code>work\</code> 並記錄基準</td><td><span class="tag ro">本機</span></td></tr>
+    <tr><td><code>status</code></td><td>列出已下載檔案與修改狀態</td><td><span class="tag ro">本機</span></td></tr>
+    <tr><td><code>diff</code></td><td>比對主機與本機差異</td><td><span class="tag ro">唯讀</span></td></tr>
+    <tr><td><code>backups</code></td><td>列出上傳前的備份</td><td><span class="tag ro">本機</span></td></tr>
+    <tr><td rowspan="8">寫入 / 建置</td><td><code>build</code></td><td>一次完成：上傳 → r.c2 編譯 → r.l2 連結相關程式</td><td><span class="tag warn">寫入</span></td></tr>
+    <tr><td><code>push</code></td><td>上傳本機檔（含衝突檢查與備份）</td><td><span class="tag warn">寫入</span></td></tr>
+    <tr><td><code>patch</code></td><td>小幅文字替換</td><td><span class="tag warn">寫入</span></td></tr>
+    <tr><td><code>compile</code> / <code>link</code></td><td>單獨編譯 / 連結</td><td><span class="tag warn">寫入</span></td></tr>
+    <tr><td><code>compile_form</code></td><td>編譯畫面 .42f</td><td><span class="tag warn">寫入</span></td></tr>
+    <tr><td><code>restore</code></td><td>將備份還原到主機</td><td><span class="tag no">每次確認</span></td></tr>
+    <tr><td><code>copy_to_cust</code></td><td>把標準程式 / 畫面複製到 <code>$CUST</code> 並調整客製路徑</td><td><span class="tag no">每次確認</span></td></tr>
+    <tr><td><code>compile_schema</code></td><td>加表或加欄位後重建 schema（r.s2），失敗自動還原</td><td><span class="tag no">每次確認</span></td></tr>
+    <tr><td rowspan="2">診斷</td><td><code>rebuild_status</code></td><td>查看最近一次 rebuild 的結果</td><td><span class="tag ro">唯讀</span></td></tr>
+    <tr><td><code>shell</code></td><td>在主機執行 ksh 指令（預設拒絕修改檔案的指令）</td><td><span class="tag no">每次確認</span></td></tr>
+  </table></div>
+</section>
+
+<section id="env">
+  <h2><span class="n">06</span>環境與權限</h2>
+  <p class="sub">設定於 <code>tiptop.config.json</code>，未指定環境時一律使用 toptest。</p>
+  <div class="tbl"><table>
+    <tr><th>環境</th><th>用途</th><th>路徑</th><th>權限</th></tr>
+    <tr><td><code>toptest</code></td><td>測試區（預設）</td><td><code>/u1/toptest</code></td><td><span class="tag ok">可寫入</span></td></tr>
+    <tr><td><code>topstd</code></td><td>標準區</td><td><code>/u1/topstd</code></td><td><span class="tag ro">唯讀</span></td></tr>
+    <tr><td><code>topprod</code></td><td>正式區</td><td><code>/u1/topprod</code></td><td><span class="tag no">唯讀・禁止開放</span></td></tr>
+  </table></div>
+  <div class="note">正式上線仍依公司既有程序，由負責人從測試區移轉，<b>不透過本工具直接修改正式區</b>。</div>
+</section>
+
+<section id="rules">
+  <h2><span class="n">07</span>安全規範</h2>
+  <p class="sub">請所有使用者遵守。</p>
+  <div class="note important"><b>密碼不共用。</b>每個人用 <code>python tiptop.py setup</code> 自行輸入。請勿把密碼寫進檔案、指令、聊天內容或 Repo，也不要複製別人的 <code>credential.bin</code>（換了 Windows 帳號也無法解密）。</div>
+  <ul>
+    <li><b>不要修改</b> <code>tiptop.config.json</code> 中 <code>topprod</code> / <code>topstd</code> 的 <code>writable</code> 設定。</li>
+    <li><b>標記修改</b>：大家共用 <code>tiptop</code> 帳號，主機端無法分辨是誰改的，請在修改處加上單號、日期與姓名（例如 <code>#FUN-2612001 20261208 王小明</code>）。</li>
+    <li><b>先看再上傳</b>：build 前請 Claude 先執行 <code>diff</code>，確認變更內容。</li>
+    <li><b>大表查詢加條件</b>：<code>apa_file</code>、<code>tlf_file</code> 等大表請加 WHERE 條件。</li>
+    <li><b>紀錄在本機</b>：<code>logs\audit.jsonl</code>、<code>backups\</code>、<code>work\</code> 只存在你的電腦，不會同步到 Repo。</li>
+  </ul>
+</section>
+
+<section id="update">
+  <h2><span class="n">08</span>更新</h2>
+  <p class="sub">工具有新版時，在本機資料夾執行以下指令，再重新開啟 Claude Code。</p>
+  <div class="cmd">cd D:\TIPTOP
+git pull</div>
+  <p>密碼與 <code>work\</code>、<code>backups\</code>、<code>logs\</code> 不受影響，不需重新 setup。</p>
+</section>
+
+<section id="faq">
+  <h2><span class="n">09</span>疑難排解</h2>
+  <div class="tbl"><table>
+    <tr><th>狀況</th><th>可能原因</th><th>處理方式</th></tr>
+    <tr><td>Claude 沒有 tiptop 工具</td><td>不是在工具資料夾開啟，或沒有允許 MCP</td><td>在 <code>D:\TIPTOP</code> 開啟 Claude Code，並允許 <code>tiptop</code> server</td></tr>
+    <tr><td><code>'python' 不是內部或外部命令</code></td><td>Python 沒有加入 PATH</td><td>重新安裝 Python 並勾選 Add to PATH，再重開 Claude Code</td></tr>
+    <tr><td><code>plink not found</code></td><td>PuTTY 未安裝或路徑不同</td><td>安裝 PuTTY，或把 plink 所在資料夾加入 PATH</td></tr>
+    <tr><td>登入失敗 / 沒有密碼</td><td>尚未 setup 或密碼已變更</td><td>重新執行 <code>python tiptop.py setup</code></td></tr>
+    <tr><td>主機金鑰不符</td><td>AP 主機重裝或更換</td><td>先向資訊部確認，再更新 config 中的 <code>hostkey</code>；不要直接略過</td></tr>
+    <tr><td>push 被拒絕：server changed</td><td>pull 之後別人改過同一支程式</td><td>請 Claude 先 <code>diff</code> 並重新 pull，再套用修改</td></tr>
+    <tr><td>編譯錯誤</td><td>語法或 Genero 2.02 限制</td><td>錯誤會附上行號與訊息，直接請 Claude 修正後重新 build</td></tr>
+  </table></div>
+  <p style="margin-top:12px">其他問題請洽資訊部 ERP 負責人。</p>
+</section>
+
+</main>
+<footer>TIPTOP GP5.0 Claude Code 工具 · 資訊部 · 2026-12</footer>
+</div>
+
+<script>
+  document.querySelectorAll('.cmd').forEach(function(el){
+    var t=el.textContent.trim();
+    var b=document.createElement('button'); b.className='copy'; b.type='button'; b.textContent='複製';
+    b.addEventListener('click',function(){
+      navigator.clipboard.writeText(t).then(function(){b.textContent='已複製';setTimeout(function(){b.textContent='複製'},1500)});
+    });
+    el.appendChild(b);
+  });
+</script>
+</body>
+</html>
