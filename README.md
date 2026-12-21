@@ -18,7 +18,8 @@ Open Claude Code in that folder and approve the `tiptop` MCP server when asked. 
 loads automatically from `.claude/skills/`.
 
 - Never copy `%APPDATA%\tiptop-claude\credential.bin` to another person: it only decrypts for the Windows user who made it.
-- Keep `topprod` / `topstd` `"writable": false` in `tiptop.config.json`.
+- Keep `topprod` / `topstd` `"writable": false` in `tiptop.config.json`. `"require_allow_prod": true` makes every read of
+  that env ask for `allow_prod=true`; `"remote_backup_default": true` keeps a daily `<name>_YYMMDD` copy on the server at push.
 - Everyone shares the `tiptop` SSH account and `logs/audit.jsonl` stays on each PC, so tag every change in the
   code (`#FUN-xxxxxxx` / `#MOD-...` + date + your name) to keep it traceable.
 - Update with `git pull`, then restart Claude Code so the MCP server reloads.
@@ -26,7 +27,7 @@ loads automatically from `.claude/skills/`.
 Optional, so Claude doesn't ask before each call: add to `.claude/settings.local.json`
 ```json
 { "permissions": { "allow": [
-  "mcp__tiptop__info", "mcp__tiptop__find", "mcp__tiptop__grep", "mcp__tiptop__read",
+  "mcp__tiptop__info", "mcp__tiptop__list_modules", "mcp__tiptop__find", "mcp__tiptop__grep", "mcp__tiptop__read",
   "mcp__tiptop__pull", "mcp__tiptop__status", "mcp__tiptop__diff", "mcp__tiptop__program",
   "mcp__tiptop__table", "mcp__tiptop__sql", "mcp__tiptop__backups",
   "mcp__tiptop__dict", "mcp__tiptop__lint", "mcp__tiptop__rebuild_status",
@@ -34,7 +35,7 @@ Optional, so Claude doesn't ask before each call: add to `.claude/settings.local
   "mcp__tiptop__link", "mcp__tiptop__compile_form"
 ] } }
 ```
-(`shell`, `restore`, `copy_to_cust` and `compile_schema` are left to ask each time.)
+(`shell`, `restore`, `rebuild`, `copy_to_cust` and `compile_schema` are left to ask each time.)
 
 ## Other AI agents
 `python tiptop.py export` writes `dist/tiptop-mcp-<version>.zip` (no passwords, no `work/`). On the other PC follow its
@@ -58,7 +59,7 @@ The AP server address in this repository is a placeholder (`10.10.10.10`). Set t
 | DB | text output from sqlplus | read-only `sql`, `table` (columns + gaq_file field names + PK), `program` (gaz/zz/gal), `dict` via the server's own fglprofile login |
 | Customising | `copy_to_cust`, changes every `WITH FORM` | also ported here; keeps standard forms that have no custom copy and lists programs still linked to the standard object |
 | Schema (`r.s2`) | no protection, although `r.s2` deletes the old schema first | backup first, automatic restore if it fails |
-| Safety | topprod guard by parameter | per-env `writable` switch in config, `$TOP` protected unless `allow_std`, read-only shell guard, audit log, `backups` + `restore` |
+| Safety | topprod guard by parameter | topprod reads need `allow_prod`, per-env `writable` switch in config, `$TOP` protected unless `allow_std`, read-only shell guard, audit log, `backups` + `restore` |
 
 ## Layout
 - `tiptop.py` — CLI + `mcp` entry point · `tiptop.config.json` — host, envs, paths (no secrets)

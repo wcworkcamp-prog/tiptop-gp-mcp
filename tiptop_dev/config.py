@@ -22,7 +22,7 @@ class EnvCfg:
     profile: str
     root: str
     writable: bool
-    require_allow_prod: bool = False
+    require_allow_prod: bool = False  # reads need allow_prod=true (production)
 
 
 @dataclass
@@ -65,13 +65,8 @@ def _plink(configured: str) -> str:
 def load() -> Config:
     data = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
     envs = {
-        k: EnvCfg(
-            k,
-            v["profile"],
-            v["root"].rstrip("/"),
-            bool(v.get("writable", False)),
-            bool(v.get("require_allow_prod", k == "topprod")),
-        )
+        k: EnvCfg(k, v["profile"], v["root"].rstrip("/"), bool(v.get("writable", False)),
+                  bool(v.get("require_allow_prod", k == "topprod")))
         for k, v in data["envs"].items()
     }
     return Config(

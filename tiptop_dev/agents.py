@@ -29,7 +29,7 @@ AGENTS = {
     "antigravity": (".gemini", ".gemini/config/mcp_config.json", ".gemini/config/skills"),
 }
 EXPORT = ["tiptop.py", "tiptop.config.json", ".mcp.json", ".gitignore", "CLAUDE.md", "AGENTS.md", "README.md", "INSTALL.md",
-          "使用說明.html", ".claude/skills/**/*.md", "tiptop_dev/**/*.py", "tiptop_dev/remote/*.4gl", "tests/*.py"]
+          "使用說明.html", ".claude/skills/**/*.md", "tiptop_dev/**/*.py", "tiptop_dev/remote/*.4gl", "tests/*.py", "reference/*.md"]
 
 
 def server_def() -> dict:

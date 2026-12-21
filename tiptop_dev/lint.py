@@ -32,16 +32,13 @@ def strip_code(line: str) -> str:
 
 
 def decode_source(data: bytes) -> tuple[str, str]:
-    """Decode TIPTOP source bytes trying UTF-8, then CP950 (Big5), GB18030, and lossy UTF-8."""
-    try:
-        return data.decode("utf-8", errors="strict"), "utf-8"
-    except UnicodeDecodeError:
-        for enc in ("cp950", "gb18030"):
-            try:
-                return data.decode(enc, errors="strict"), enc
-            except UnicodeDecodeError:
-                continue
-        return data.decode("utf-8", errors="replace"), "utf-8-lossy"
+    """Decode source for display: UTF-8, else CP950 (Big5), else GB18030, else lossy UTF-8."""
+    for enc in ("utf-8", "cp950", "gb18030"):
+        try:
+            return data.decode(enc), enc
+        except UnicodeDecodeError:
+            continue
+    return data.decode("utf-8", "replace"), "utf-8-lossy"
 
 
 def lint(data: bytes, remote: str, limit: int = 80) -> dict:
@@ -54,7 +51,8 @@ def lint(data: bytes, remote: str, limit: int = 80) -> dict:
 
     text, encoding = decode_source(data)
     if encoding != "utf-8":
-        add("warning", "encoding", f"File is {encoding}, not strict UTF-8", [1])
+        bad = next(i for i, l in enumerate(data.split(b"\n"), 1) if decode_source(l)[1] != "utf-8")
+        add("error", "encoding", f"Not valid UTF-8 (looks like {encoding})", [bad])
     if data.startswith(b"\xef\xbb\xbf"):
         add("error", "bom", "File starts with a UTF-8 BOM", [1])
     crlf = data.count(b"\r\n")
@@ -101,8 +99,8 @@ def lint(data: bytes, remote: str, limit: int = 80) -> dict:
              and not ("NOT NULL" in l.upper() and "REQUIRED" in l.upper())])
 
     n = {s: sum(x["severity"] == s for x in issues) for s in ("error", "warning", "info")}
-    return {"encoding": encoding, "total_lines": len(lines) - (lines[-1] == ""),
-            "errors": n["error"], "warnings": n["warning"], "issues": issues[:limit]}
+    return {"encoding": encoding, "total_lines": len(lines) - (lines[-1] == ""), "errors": n["error"], "warnings": n["warning"],
+            "issues": issues[:limit]}
 
 
 def adjust_for_cust(data: bytes, std_mod: str, cust_mod: str, cust_forms: set[str]) -> tuple[bytes, list[str], list[str]]:

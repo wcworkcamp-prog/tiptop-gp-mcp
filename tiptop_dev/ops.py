@@ -6,6 +6,7 @@ from __future__ import annotations
 import base64
 import datetime as dt
 import difflib
+import fnmatch
 import hashlib
 import json
 import os
@@ -72,7 +73,7 @@ def _normalize(data: bytes, crlf: bool = False) -> bytes:
 
 
 _FORBIDDEN_SQL_RE = re.compile(
-    r"\b(?:INSERT|UPDATE|DELETE|MERGE|UPSERT|REPLACE|DROP|ALTER|TRUNCATE|CREATE|"
+    r"\b(?:INSERT|UPDATE|DELETE|MERGE|UPSERT|REPLACE(?!\s*\()|DROP|ALTER|TRUNCATE|CREATE|"
     r"GRANT|REVOKE|COMMIT|ROLLBACK|SAVEPOINT|LOCK|CALL|EXEC|EXECUTE|BEGIN|DECLARE|"
     r"PRAGMA|SPOOL|HOST|DEFINE|ACCEPT)\b"
     r"|\bFOR\s+UPDATE\b"
@@ -120,8 +121,9 @@ def _strip_sql_comments_and_strings(sql: str) -> tuple[str, str]:
             end = sql.find("*/", i + 2)
             if end == -1:
                 raise TiptopError("Unclosed SQL block comment.")
+            hint = sql[i + 2:i + 3] == "+"
+            clean_chars.append(sql[i:end + 2] if hint else " ")  # keep optimizer hints
             i = end + 2
-            clean_chars.append(" ")
             code_chars.append(" ")
         else:
             clean_chars.append(ch)
@@ -151,12 +153,36 @@ def _validate_readonly_sql(sql: str) -> str:
     return clean_sql
 
 
-def _remote_yymmdd_backup_path(remote: str) -> str:
-    yymmdd = dt.datetime.now().strftime("%y%m%d")
-    parent = posixpath.dirname(remote)
-    base = posixpath.basename(remote)
-    name = f"{base[:-4]}_{yymmdd}" if base.endswith(".4gl") else f"{base}_{yymmdd}"
-    return posixpath.join(parent, name)
+def _sqlplus_text(sql: str) -> str:
+    """Lay a validated query out so SQL*Plus reads it as one statement: it treats blank lines, a lone '/', lines
+    starting with # @ ! and a trailing '-' specially, even inside a string literal."""
+    if any("\n" in lit for lit in re.findall(r"'[^']*'", sql)):
+        raise TiptopError("sqlplus engine: a string literal may not contain a line break (use chr(10))")
+    lines: list[str] = []
+    for line in (l.rstrip() for l in sql.replace("\r", "").split("\n")):
+        if not line:
+            continue
+        if lines and (line.lstrip()[0] in "/#@!." or lines[-1].endswith("-")):
+            lines[-1] += " " + line
+        else:
+            lines.append(line)
+    if any(len(l.encode("utf-8")) > 2400 for l in lines):
+        raise TiptopError("sqlplus engine: a line is longer than 2400 bytes; put line breaks in the query")
+    return "\n".join(lines)
+
+
+def _mentions_env(command: str, env: EnvCfg) -> bool:
+    """True if a shell command names the env, or has an absolute path whose wildcards can match its root.
+    Catches mistakes and simple variable-built paths; like _SHELL_DENY it is not a sandbox."""
+    if env.name.lower() in command.lower() or env.root in command or env.profile in command:
+        return True
+    root = env.root.strip("/").split("/")
+    for tok in re.findall(r"/[^\s;&|()<>\"'`]*", command):
+        parts = [re.sub(r"\{.*\}", "*", p) for p in tok.split("/") if p]
+        if re.search(r"[*?\[]", "/".join(parts[:len(root)])) and len(parts) >= len(root) \
+                and all(fnmatch.fnmatchcase(r, p) for r, p in zip(root, parts)):
+            return True
+    return False
 
 
 class Tiptop:
@@ -191,10 +217,8 @@ class Tiptop:
 
     def _require_read_allowed(self, env: EnvCfg, allow_prod: bool = False) -> None:
         if env.require_allow_prod and not allow_prod:
-            raise TiptopError(
-                f"Safety guard: querying '{env.name}' requires allow_prod=true "
-                "(explicit user confirmation). Use 'toptest' by default."
-            )
+            raise TiptopError(f"Reading '{env.name}' needs allow_prod=true, only after the user confirmed it. "
+                              "Use toptest otherwise.")
 
     def _audit(self, **rec) -> None:
         self.cfg.log_dir.mkdir(parents=True, exist_ok=True)
@@ -362,49 +386,37 @@ echo "FGLCOMP=$(FGLDIR={q(self.cfg.genero_dev)} {q(self.cfg.genero_dev)}/bin/fgl
                 res[k] = v.strip()
         return res
 
-    def list_modules(self, env_name=None, scope: str = "all") -> dict:
+    def list_modules(self, env_name=None, scope: str = "all", allow_prod: bool = False) -> dict:
         env = self.cfg.env(env_name)
-        if scope not in ("all", "cust", "std"):
+        self._require_read_allowed(env, allow_prod)
+        areas = {"all": ("CUST", "TOP"), "cust": ("CUST",), "std": ("TOP",)}.get(scope)
+        if not areas:
             raise TiptopError("scope must be all, cust or std")
-        body = f"""if [ "{scope}" = "all" ] || [ "{scope}" = "cust" ]; then
-  echo "=== CUST ==="
-  ls -d "$CUST"/*/ 2>/dev/null | xargs -n1 basename 2>/dev/null | sort
-fi
-if [ "{scope}" = "all" ] || [ "{scope}" = "std" ]; then
-  echo "=== TOP ==="
-  ls -d "$TOP"/*/ 2>/dev/null | xargs -n1 basename 2>/dev/null | sort
-fi
-"""
-        rc, out, err = self._sh(env, body)
-        if rc != 0 and not out.strip():
-            raise TiptopError(f"list_modules failed: {err}")
-        res: dict[str, list[str]] = {"env": env.name, "topcust": [], "tiptop": []}
-        cur = None
-        for line in out.splitlines():
-            s = line.strip()
-            if s == "=== CUST ===":
-                cur = "topcust"
-            elif s == "=== TOP ===":
-                cur = "tiptop"
-            elif cur and s:
-                res[cur].append(s)
-        return res
+        rc, out, err = self._sh(env, "".join(
+            f'cd "${a}" || exit 2\nfor d in */; do [ -d "$d" ] && echo "{a} ${{d%/}}"; done\n' for a in areas) + "exit 0\n")
+        if rc != 0:
+            raise TiptopError(f"Could not list modules: {err.strip()}")
+        rows = [l.split(" ", 1) for l in out.splitlines() if " " in l]
+        return {"env": env.name, **{{"CUST": "topcust", "TOP": "tiptop"}[a]: sorted(m for k, m in rows if k == a)
+                                    for a in areas}}
 
     def find(self, query: str, env_name=None, kinds: str = "4gl,per,4fd,42r,42f,42x,global,sch,sql,4ad,4tm",
-             limit: int = 80) -> dict:
+             limit: int = 80,             allow_prod: bool = False) -> dict:
         env = self.cfg.env(env_name)
+        self._require_read_allowed(env, allow_prod)
         qy = _ident(query.replace("*", ""), "query")
         exts = [_ident(k.strip().lstrip("."), "kind") for k in kinds.split(",") if k.strip()]
         names = " -o ".join(f'-name "*{qy}*.{e}"' for e in exts)
-        exclude_42m = '' if "42m" in exts else '| grep -v "/42m/" '
+        exclude_42m = "" if "42m" in exts else '| grep -v "/42m/" '
         rc, out, err = self._sh(env, f'find "$CUST" "$TOP" -maxdepth 5 \\( {names} \\) -type f 2>/dev/null '
                                      f'{exclude_42m}| sort | head -n {int(limit)}')
         return {"env": env.name, "files": [l for l in out.splitlines() if l.strip()]}
 
     def grep(self, pattern: str, env_name=None, module: str | None = None, scope: str = "cust",
              ext: str = "4gl", regex: bool = False, ignore_case: bool = False, context: int = 0,
-             limit: int = 100) -> dict:
+             limit: int = 100, allow_prod: bool = False) -> dict:
         env = self.cfg.env(env_name)
+        self._require_read_allowed(env, allow_prod)
         exts = [_ident(e.strip().lstrip("."), "ext") for e in ext.split(",") if e.strip()]
         if module:
             mod = _ident(module, "module")
@@ -421,8 +433,10 @@ done | head -n {int(limit) + 1}""", timeout=300)
         lines = out.splitlines()
         return {"env": env.name, "truncated": len(lines) > limit, "matches": lines[:limit]}
 
-    def read(self, path: str, env_name=None, start: int = 1, end: int = 400) -> dict:
+    def read(self, path: str, env_name=None, start: int = 1, end: int = 400,
+             allow_prod: bool = False) -> dict:
         env, remote = self.resolve(path, env_name)
+        self._require_read_allowed(env, allow_prod)
         data, md5 = self._fetch(env, remote)
         if data is None:
             raise TiptopError(f"Not found: {remote}")
@@ -434,8 +448,9 @@ done | head -n {int(limit) + 1}""", timeout=300)
         return {"remote_path": remote, "md5": md5, "encoding": enc, "total_lines": len(lines), "range": [s, e],
                 "content": self._cap("\n".join(f"{i}\t{lines[i - 1]}" for i in range(s, e + 1)))}
 
-    def pull(self, path: str, env_name=None, force: bool = False) -> dict:
+    def pull(self, path: str, env_name=None, force: bool = False, allow_prod: bool = False) -> dict:
         env, remote = self.resolve(path, env_name)
+        self._require_read_allowed(env, allow_prod)
         local = self.local_path(env, remote)
         idx = self._index()
         key = f"{env.name}:{remote}"
@@ -449,8 +464,9 @@ done | head -n {int(limit) + 1}""", timeout=300)
         idx[key] = {"md5": md5, "pulled_at": _now()}
         self._save_index(idx)
         self._git_commit(local, f"pull {env.name} {remote} ({md5[:8]})")
-        _, detected = decode_source(data)
-        enc = "utf-8" if detected == "utf-8" else f"{detected} (non-UTF-8; raw bytes preserved)"
+        enc = decode_source(data)[1]
+        if enc != "utf-8":
+            enc = f"NOT utf-8, looks like {enc} (edit carefully; bytes are preserved)"
         return {"env": env.name, "remote_path": remote, "local_path": str(local), "md5": md5,
                 "lines": data.count(b"\n"), "encoding": enc, "line_endings": "CRLF" if _is_crlf(data) else "LF"}
 
@@ -472,21 +488,20 @@ done | head -n {int(limit) + 1}""", timeout=300)
             rows.append(row)
         return {"files": rows}
 
-    def diff(self, path: str, env_name=None) -> dict:
+    def diff(self, path: str, env_name=None, allow_prod: bool = False) -> dict:
         env, remote = self.resolve(path, env_name)
+        self._require_read_allowed(env, allow_prod)
         local = self.local_path(env, remote)
         if not local.is_file():
             raise TiptopError(f"No local copy for {remote}; pull it first")
         data, md5 = self._fetch(env, remote)
-        server_txt, server_enc = decode_source(data or b"")
-        local_txt, local_enc = decode_source(_normalize(local.read_bytes()))
-        a = server_txt.replace("\r\n", "\n").splitlines(keepends=True)
-        b = local_txt.replace("\r\n", "\n").splitlines(keepends=True)
+        old, enc = decode_source(data or b"")
+        new, local_enc = decode_source(_normalize(local.read_bytes()))
+        a, b = old.replace("\r\n", "\n").splitlines(keepends=True), new.splitlines(keepends=True)
         d = "".join(difflib.unified_diff(a, b, f"server:{remote}", f"local:{local.name}", n=3))
-        res = {"remote_path": remote, "remote_md5": md5, "encoding": server_enc,
-               "diff": self._cap(d) or "(no differences)"}
-        if local_enc != server_enc:
-            res["local_encoding"] = local_enc
+        res = {"remote_path": remote, "remote_md5": md5, "encoding": enc, "diff": self._cap(d) or "(no differences)"}
+        if data is not None and local_enc != enc:
+            res["warning"] = f"Encoding differs: server {enc}, local {local_enc}. Pushing would change the file's encoding."
         return res
 
     def push(self, path: str, env_name=None, force: bool = False, reason: str = "",
@@ -513,32 +528,30 @@ done | head -n {int(limit) + 1}""", timeout=300)
         if cur is not None and cur_md5 == _md5(new):
             return {"remote_path": remote, "changed": False, "md5": cur_md5}
         backup = self._backup(env, remote, cur) if cur is not None else None
-        do_remote_bak = self.cfg.remote_backup_default if remote_backup is None else bool(remote_backup)
-        remote_bak_path: str | None = None
-        if cur is not None and do_remote_bak:
-            candidate_bak = _remote_yymmdd_backup_path(remote)
-            _, bak_out, _ = self._sh(
-                env,
-                f"""if [ -f {q(remote)} ] && [ ! -f {q(candidate_bak)} ]; then
-  cp -p {q(remote)} {q(candidate_bak)} && echo COPIED
-elif [ -f {q(candidate_bak)} ]; then
-  echo EXISTS
-fi
-""",
-            )
-            if "COPIED" in bak_out or "EXISTS" in bak_out:
-                remote_bak_path = candidate_bak
+        extra = {}
+        if cur is not None and (self.cfg.remote_backup_default if remote_backup is None else remote_backup):
+            extra = self._remote_backup(env, remote)
         new_md5 = self._store(env, remote, new, cur_md5 or "NONE")
         idx[key] = {"md5": new_md5, "pulled_at": idx.get(key, {}).get("pulled_at"), "pushed_at": _now()}
         self._save_index(idx)
         self._git_commit(local, f"push {env.name} {remote} ({new_md5[:8]}) {reason}".strip())
         self._audit(op="push", env=env.name, path=remote, before=cur_md5, after=new_md5,
-                    backup=str(backup) if backup else None, remote_backup=remote_bak_path, reason=reason)
-        res = {"remote_path": remote, "changed": True, "md5": new_md5, "previous_md5": cur_md5,
-               "backup": str(backup) if backup else None}
-        if remote_bak_path:
-            res["remote_backup"] = remote_bak_path
-        return res
+                    backup=str(backup) if backup else None, reason=reason, **extra)
+        return {"remote_path": remote, "changed": True, "md5": new_md5, "previous_md5": cur_md5,
+                "backup": str(backup) if backup else None, **extra}
+
+    def _remote_backup(self, env: EnvCfg, remote: str) -> dict:
+        """Keep the day's first version next to the file as <name>_YYMMDD (x.4gl -> x_YYMMDD). The local backup
+        is already taken, so a failure here is reported but does not stop the push."""
+        dst = f"{remote.removesuffix('.4gl')}_{dt.datetime.now():%y%m%d}"
+        rc, out, err = self._sh(env, f"""if [ -e {q(dst)} ]; then echo __EXISTS__; exit 0; fi
+cp -p {q(remote)} {q(dst)} && cmp -s {q(remote)} {q(dst)} && echo __COPIED__
+""")
+        if "__COPIED__" in out:
+            return {"remote_backup": dst}
+        if "__EXISTS__" in out:
+            return {"remote_backup": dst, "remote_backup_note": "already existed today; kept unchanged"}
+        return {"remote_backup_error": f"could not create {dst}: {err.strip()[:300]}"}
 
     def patch(self, path: str, old: str, new: str, env_name=None, replace_all: bool = False,
               allow_std: bool = False, remote_backup: bool | None = None) -> dict:
@@ -547,7 +560,7 @@ fi
         self._require_writable(env, remote, allow_std)
         local = self.local_path(env, remote)
         if not local.is_file():
-            self.pull(remote, env.name)
+            self.pull(remote, env.name, allow_prod=True)  # writable was checked above
         raw = local.read_bytes()
         try:  # match on LF text so a multi-line 'old' also works in CRLF sources
             text = raw.decode("utf-8").replace("\r\n", "\n")
@@ -581,7 +594,7 @@ fi
         env, remote = self.resolve(remote, env.name)
         self._require_writable(env, remote, allow_std)
         local = self.local_path(env, remote)
-        self.pull(remote, env.name, force=True)
+        self.pull(remote, env.name, force=True, allow_prod=True)
         local.write_bytes(b.read_bytes())
         res = self.push(remote, env.name, reason=f"restore {b.name}", allow_std=allow_std)
         res["restored_from"] = str(b)
@@ -662,7 +675,7 @@ if [ -f "$M" ] && [ $(perl -e 'print ((stat shift)[9])' "$M") -ge $T0 ]; then ec
         if mod in _LIB_MODULES:
             return [mod]
         rows = self.sql(f"select distinct gal01 from gal_file where gal03 = '{_ident(obj, 'object')}' "
-                        f"and upper(gal02) = '{mod.upper()}' order by gal01", env_name, 200)["rows"]
+                        f"and upper(gal02) = '{mod.upper()}' order by gal01", env_name, 200, engine="xml", allow_prod=True)["rows"]
         return [r["gal01"] for r in rows if r.get("gal01")]
 
     def link(self, programs: list[str], env_name=None) -> dict:
@@ -671,21 +684,26 @@ if [ -f "$M" ] && [ $(perl -e 'print ((stat shift)[9])' "$M") -ge $T0 ]; then ec
         progs = [_ident(p.removesuffix(".42r"), "program") for p in programs]
         if not progs:
             raise TiptopError("No programs to link")
-        body = "".join(f"""cd "$TOP"; r.l2 {q(p)} </dev/null >/tmp/claude_rl2.$$ 2>&1; echo "__LINK__ {p} $?"
+        # r.l2 lib|sub|qry prints no "successfully", so look at the .42x library it should have written.
+        lib_check = """X="$TOP/%s/42m/%s.42x"
+if [ ! -s "$X" ]; then echo __NO42X__; elif [ $(perl -e 'print ((stat shift)[9])' "$X") -lt $T0 ]; then echo __OLD42X__; fi
+"""
+        body = "".join(f"""cd "$TOP"; T0=$(perl -e 'print time'); r.l2 {q(p)} </dev/null >/tmp/claude_rl2.$$ 2>&1; echo "__LINK__ {p} $?"
 tail -n 12 /tmp/claude_rl2.$$; rm -f /tmp/claude_rl2.$$
-""" + (f'[ -f "$TOP/{p}/42m/{p}.42x" ] && echo "__42X_OK__ {p}" || echo "__42X_MISS__ {p}"\n'
-       if p in _LIB_MODULES else "") for p in progs)
+""" + (lib_check % (p, p) if p in _LIB_MODULES else "") for p in progs)
         rc, out, err = self._sh(env, body, timeout=max(180, 60 * len(progs)))
         results = []
         for chunk in out.split("__LINK__ ")[1:]:
             head, _, text = chunk.partition("\n")
             name, code = (head.split() + ["?"])[:2]
-            if name in _LIB_MODULES:
-                has_42x = f"__42X_OK__ {name}" in text
-                ok = code == "0" and has_42x and "Fail" not in text and "No Such Program" not in text
-            else:
-                ok = code == "0" and "successfully" in text and "Fail" not in text and "No Such Program" not in text
-            results.append({"program": name, "success": ok, "output": text.strip()[-1500:]})
+            ok = code == "0" and ("successfully" in text or name in _LIB_MODULES) and \
+                "Fail" not in text and "No Such Program" not in text and "__NO42X__" not in text
+            item = {"program": name, "success": ok, "output": re.sub(r"__\w+42X__\n?", "", text).strip()[-1500:]}
+            if "__NO42X__" in text:
+                item["error"] = f"$TOP/{name}/42m/{name}.42x is missing or empty after r.l2"
+            elif "__OLD42X__" in text:
+                item["warning"] = f"$TOP/{name}/42m/{name}.42x was not rewritten by this r.l2; check the output"
+            results.append(item)
         self._audit(op="link", env=env.name, programs=progs, success=all(r["success"] for r in results))
         return {"env": env.name, "success": bool(results) and all(r["success"] for r in results),
                 "results": results}
@@ -768,6 +786,7 @@ G="$D/42f/$F.42f"; if [ -f "$G" ] && [ $(perl -e 'print ((stat shift)[9])' "$G")
 
     # ------------------------------------------------------------------- data
     def _run_sqlplus(self, env: EnvCfg, wrapped_sql: str, prefer_ro: bool = True) -> str:
+        # Credentials go in through stdin, never on the command line; -R 3 disables HOST, SPOOL and scripts.
         env_upper = env.name.upper()
         ro_user = os.environ.get(f"TIPTOP_RO_USER_{env_upper}") or os.environ.get("TIPTOP_RO_USER", "")
         ro_pass = os.environ.get(f"TIPTOP_RO_PASS_{env_upper}") or os.environ.get("TIPTOP_RO_PASS", "")
@@ -784,16 +803,22 @@ DB_SRC=$(grep -E '^[[:space:]]*dbi\\.database\\.ds\\.source[[:space:]]*=' "$FGLP
 {ro_override}DB_USER=${{DB_USER:-ds}}
 DB_PASS=${{DB_PASS:-ds}}
 DB_SRC=${{DB_SRC:-$ORACLE_SID}}
-sqlplus -S "${{DB_USER}}/${{DB_PASS}}@${{DB_SRC}}" <<'__SQL_EOF__'
-SET PAGESIZE 50000 FEEDBACK OFF LINESIZE 32767 TRIMSPOOL ON LONG 1000000 COLSEP ' | ' HEADING ON
-{wrapped_sql};
+{{ cat <<__CONN_EOF__
+SET DEFINE OFF SQLBLANKLINES ON PAGESIZE 50000 FEEDBACK OFF LINESIZE 32767 TRIMSPOOL ON LONG 1000000 COLSEP ' | ' HEADING ON
+WHENEVER SQLERROR EXIT 1
+CONNECT ${{DB_USER}}/${{DB_PASS}}@${{DB_SRC}}
+__CONN_EOF__
+cat <<'__SQL_EOF__'
+{_sqlplus_text(wrapped_sql)};
 EXIT;
 __SQL_EOF__
+}} | sqlplus -S -R 3 /nolog
 """
         rc, out, err = self._sh(env, body, timeout=120)
-        if rc != 0 and not out.strip():
-            raise TiptopError(f"sqlplus failed (rc={rc}): {err.strip()}")
-        return self._cap((out + ("\n[stderr]\n" + err if err.strip() else "")).strip())
+        # A failed CONNECT does not trigger WHENEVER SQLERROR, so also look for SP2-/ORA- error lines.
+        if rc != 0 or re.search(r"(?m)^SP2-\d+", out) or re.search(r"(?m)^ERROR:\s*\nORA-\d+", out):
+            raise TiptopError(f"SQL error (sqlplus, rc={rc}): {(out + err).strip()[:1500]}")
+        return self._cap(out.strip())
 
     def _sql_xml(self, env: EnvCfg, wrapped: str, max_rows: int) -> dict:
         src = _HELPER_SRC.read_bytes()
@@ -866,16 +891,16 @@ fglrun tq.42m {q(wrapped)} 2>&1
             "select c.column_id, lower(c.column_name) col, c.data_type, c.data_length, c.data_precision, "
             "c.data_scale, c.nullable, (select max(g.gaq03) from gaq_file g where g.gaq01 = lower(c.column_name) "
             f"and g.gaq02 = '{lg}') descr from user_tab_columns c where c.table_name = upper('{t}') "
-            "order by c.column_id", env.name, 1000, engine="xml", allow_prod=allow_prod)["rows"]
+            "order by c.column_id", env_name, 1000, engine="xml", allow_prod=allow_prod)["rows"]
         if not cols:
             raise TiptopError(f"Table {t} not found in schema ds")
         pk = self.sql("select lower(cc.column_name) col from user_constraints k, user_cons_columns cc "
                       f"where k.table_name = upper('{t}') and k.constraint_type = 'P' "
-                      "and cc.constraint_name = k.constraint_name order by cc.position",
-                      env.name, engine="xml", allow_prod=allow_prod)["rows"]
+                      "and cc.constraint_name = k.constraint_name order by cc.position", env_name,
+                      engine="xml", allow_prod=allow_prod)["rows"]
         try:
-            tdesc = self.sql(f"select gat03 from gat_file where gat01 = '{t}' and gat02 = '{lg}'",
-                             env.name, engine="xml", allow_prod=allow_prod)["rows"]
+            tdesc = self.sql(f"select gat03 from gat_file where gat01 = '{t}' and gat02 = '{lg}'", env_name,
+                             engine="xml", allow_prod=allow_prod)["rows"]
         except TiptopError:
             tdesc = []
         _, sch_out, _ = self._sh(env, f'grep -c "^{t}\\^" "$FGLDBPATH/ds.sch" 2>/dev/null || echo 0')
@@ -892,12 +917,10 @@ fglrun tq.42m {q(wrapped)} 2>&1
 
     def program(self, prog_id: str, env_name=None, lang: str = "0", allow_prod: bool = False) -> dict:
         env = self.cfg.env(env_name)
-        self._require_read_allowed(env, allow_prod)
         p = _ident(prog_id, "program").lower()
         names = self.sql(f"select gaz03, gaz05 from gaz_file where gaz01 = '{p}' and gaz02 = '{_ident(lang, 'lang')}'",
                          env.name, engine="xml", allow_prod=allow_prod)["rows"]
-        zz = self.sql(f"select zz08 from zz_file where zz01 = '{p}'", env.name, engine="xml",
-                      allow_prod=allow_prod)["rows"]
+        zz = self.sql(f"select zz08 from zz_file where zz01 = '{p}'", env.name, engine="xml", allow_prod=allow_prod)["rows"]
         gal = self.sql(f"select lower(gal02) m, gal03 o from gal_file where gal01 = '{p}' order by gal02, gal03",
                        env.name, 500, engine="xml", allow_prod=allow_prod)["rows"]
         objs = []
@@ -908,17 +931,13 @@ fglrun tq.42m {q(wrapped)} 2>&1
         return {"env": env.name, "program": p, "name": names[0]["gaz03"] if names else None,
                 "run_command": zz[0].get("zz08") if zz else None, "link_objects": objs}
 
-    def shell(self, command: str, env_name=None, allow_write: bool = False, allow_prod: bool = False,
-              timeout: int = 120) -> dict:
+    def shell(self, command: str, env_name=None, allow_write: bool = False, timeout: int = 120,
+              allow_prod: bool = False) -> dict:
         env = self.cfg.env(env_name)
         self._require_read_allowed(env, allow_prod)
-        if not allow_prod:
-            for e in self.cfg.envs.values():
-                if e.require_allow_prod and re.search(rf"{re.escape(e.root)}(?![\w.-])|{re.escape(e.profile)}", command):
-                    raise TiptopError(
-                        f"Safety guard: shell command references '{e.name}' and requires allow_prod=true "
-                        "(explicit user confirmation)."
-                    )
+        for e in self.cfg.envs.values():
+            if not allow_prod and e.require_allow_prod and _mentions_env(command, e):
+                raise TiptopError(f"Command refers to '{e.name}'; that needs allow_prod=true, only after the user confirmed it.")
         if not allow_write and _SHELL_DENY.search(command):
             raise TiptopError("Command looks like it modifies something; tiptop_shell is read-only by default. "
                               "Use the dedicated tools (push/compile/link), or pass allow_write=true if the user asked.")
@@ -937,10 +956,10 @@ fglrun tq.42m {q(wrapped)} 2>&1
         """Copy a standard .4gl/.per/.4fd into $CUST through the local mirror and push()."""
         env, src = self.resolve(std_path, env_name)
         parts = src[len(env.root) + 1:].split("/")
-        if len(parts) < 3 or parts[0] != "tiptop" or (parts[2] not in ("4gl", "per", "4fd") and not parts[-1].endswith(".global")):
-            raise TiptopError("std_path must be a standard file: <module>/{4gl,per,4fd}/<file> or .global")
-        std, fname = parts[1], parts[-1]
-        sub = "/".join(parts[2:-1])
+        if len(parts) != 4 or parts[0] != "tiptop" or (
+                parts[2] not in ("4gl", "per", "4fd") and not parts[3].endswith(".global")):
+            raise TiptopError("std_path must be a standard file: <module>/{4gl,per,4fd}/<file> or <module>/<dir>/<file>.global, e.g. aap/4gl/saapt110.4gl")
+        _, std, sub, fname = parts
         mod = _ident(cust_module or ("c" + std[1:] if std.startswith("a") else "c" + std), "cust_module").lower()
         if self._area(mod) != "topcust":
             raise TiptopError(f"'{mod}' is not a custom (c*) module")
@@ -969,7 +988,7 @@ exit 0
             raise TiptopError(f"Could not prepare {mdir}/{sub}: {err.strip()}")
         forms = {l.split(None, 1)[1].rsplit(".", 1)[0] for l in out.splitlines() if l.startswith("__F__ ")}
         if cur is not None:
-            self.pull(dst, env.name)  # baseline for the conflict check and git history
+            self.pull(dst, env.name, allow_prod=True)  # baseline for the conflict check and git history
         new, done, notes = data, [], []
         if sub == "4gl":
             new, done, notes = adjust_for_cust(data, std, mod, forms)
@@ -997,22 +1016,23 @@ exit 0
                 res["notes"].append(f"link list not checked: {exc}")
         return res
 
-    def lint(self, path: str, env_name=None, server: bool = False) -> dict:
+    def lint(self, path: str, env_name=None, server: bool = False, allow_prod: bool = False) -> dict:
         """Check the local mirror copy if there is one (so edits are checked before push), else the server file."""
         env, remote = self.resolve(path, env_name)
         if not remote.endswith((".4gl", ".per", ".4fd")):
             raise TiptopError("lint checks .4gl, .per and .4fd files")
         local = self.local_path(env, remote)
         use_local = local.is_file() and not server
+        if not use_local:
+            self._require_read_allowed(env, allow_prod)
         data = local.read_bytes() if use_local else self._fetch(env, remote)[0]
         if data is None:
             raise TiptopError(f"Not found: {remote}")
         return {"remote_path": remote, "checked": str(local) if use_local else "server", **lint_source(data, remote)}
 
-    def dictionary(self, kind: str, target: str = "", env_name=None, lang: str = "0",
-                   max_rows: int = 200, allow_prod: bool = False) -> dict:
-        env = self.cfg.env(env_name)
-        self._require_read_allowed(env, allow_prod)
+    def dictionary(self, kind: str, target: str = "", env_name=None, lang: str = "0", max_rows: int = 200,
+                   allow_prod: bool = False) -> dict:
+        self._require_read_allowed(self.cfg.env(env_name), allow_prod)
         t = (target or "").strip().replace("*", "%")
         if not re.fullmatch(r"[A-Za-z0-9_.%\-]*", t) or (not t and kind != "module"):
             raise TiptopError(f"Invalid target: {target!r}")
@@ -1037,9 +1057,9 @@ exit 0
         }
         if kind not in queries:
             raise TiptopError(f"kind must be one of: {', '.join(queries)}")
-        res: dict = {"env": env.name, "kind": kind, "target": t}
+        res: dict = {"env": self.cfg.env(env_name).name, "kind": kind, "target": t}
         for name, sql in queries[kind].items():
-            got = self.sql(sql, env.name, max_rows, engine="xml", allow_prod=allow_prod)
+            got = self.sql(sql, env_name, max_rows, engine="xml", allow_prod=allow_prod)
             res[name] = got["rows"]
             if got["truncated"]:
                 res.setdefault("truncated", []).append(name)
@@ -1088,8 +1108,9 @@ exit 0
         self._audit(op="compile_schema", env=env.name, db=db, success=ok, server_backup=bak)
         return res
 
-    def rebuild_status(self, env_name=None, tail: int = 40) -> dict:
+    def rebuild_status(self, env_name=None, tail: int = 40, allow_prod: bool = False) -> dict:
         env = self.cfg.env(env_name)
+        self._require_read_allowed(env, allow_prod)
         rc, out, err = self._sh(env, f"""cd "$TOP/tmp" || exit 2
 ls -lt rebuild.*.out 2>/dev/null | head -n 5; echo __OUT__
 L=$(ls -t rebuild.*.out 2>/dev/null | head -n 1); [ -n "$L" ] && cat "$L"; echo __ERR__
@@ -1105,12 +1126,13 @@ exit 0
 
     def rebuild(self, mode: str = "status", modules: list[str] | None = None,
                 shared_libs: list[str] | None = None, env_name=None,
-                allow_std: bool = False, confirm_destructive: bool = False) -> dict:
+                allow_std: bool = False, confirm_destructive: bool = False,
+                allow_prod: bool = False) -> dict:
         """Inspect rebuild logs or batch-compile/link modules over the shared SSH session."""
         env = self.cfg.env(env_name)
         m = (mode or "status").strip().lower()
         if m == "status":
-            res = self.rebuild_status(env.name)
+            res = self.rebuild_status(env.name, allow_prod=allow_prod)
             res["mode"] = m
             res["success"] = True
             return res
@@ -1130,6 +1152,7 @@ exit 0
                 self._require_writable(env, env.root + "/tiptop/", allow_std=True)
 
             results: list[dict] = []
+            skipped: dict[str, list[str]] = {}
             failed = 0
             if m == "compile_modules":
                 for mod in mods:
@@ -1196,7 +1219,14 @@ ls {q(mdir + '/per')}/*.per 2>/dev/null | xargs -n1 basename 2>/dev/null | sed '
                         f"ls {q(mdir + '/4gl')}/*.4gl 2>/dev/null | xargs -n1 basename 2>/dev/null | sed 's/\\.4gl$//' | sort\n",
                         timeout=60,
                     )
-                    progs = [x.strip() for x in out.splitlines() if x.strip()]
+                    names = [x.strip() for x in out.splitlines() if x.strip()]
+                    # Most .4gl files are sub-programs: only objects that are a program id in gal_file can be linked.
+                    ids = {r["gal01"].lower() for r in self.sql(
+                        f"select distinct gal01 from gal_file where upper(gal02) = '{mod.upper()}' and gal03 = gal01",
+                        env.name, 5000, engine="xml", allow_prod=True)["rows"] if r.get("gal01")}
+                    progs = [x for x in names if x.lower() in ids]
+                    if len(progs) < len(names):
+                        skipped[mod] = [x for x in names if x.lower() not in ids]
                     if progs:
                         r = self.link(progs, env.name)
                         for item in r["results"]:
@@ -1205,8 +1235,13 @@ ls {q(mdir + '/per')}/*.per 2>/dev/null | xargs -n1 basename 2>/dev/null | sed '
                                 failed += 1
             self._audit(op="rebuild", mode=m, env=env.name, modules=mods, shared_libs=libs,
                         total=len(results), failed=failed)
-            return {"success": failed == 0, "env": env.name, "mode": m, "total": len(results),
-                    "failed": failed, "results": results}
+            res = {"success": bool(results) and failed == 0, "env": env.name, "mode": m, "total": len(results),
+                   "failed": failed, "results": results}
+            if skipped:
+                res["skipped_not_programs"] = skipped
+            if not results:
+                res["note"] = "Nothing to compile or link in these modules"
+            return res
 
         if m == "full_rebuild":
             if not confirm_destructive:

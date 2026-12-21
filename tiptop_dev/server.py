@@ -13,10 +13,10 @@ from .tools import TOOLS, call
 
 SUPPORTED = ["2025-06-18", "2025-03-26", "2024-11-05"]
 INSTRUCTIONS = (
-    "TIPTOP ERP GP5.0 / Genero 2.02 AP server tools (v1.1.0 enhanced). Workflow for code changes: pull -> edit the "
+    "TIPTOP ERP GP5.0 / Genero 2.02 AP server tools. Workflow for code changes: pull -> edit the "
     "local mirror file with Edit -> lint -> build (push with optional remote _YYMMDD backup + r.c2 + r.l2 with "
-    "structured errors). Default env toptest; topprod/topstd are read-only by config, and querying topprod via "
-    "sql/table/program/dict/shell requires allow_prod=true after explicit user confirmation. Standard $TOP code is "
+    "structured errors). Default env toptest; topprod/topstd are read-only by config, and reading topprod with "
+    "any tool requires allow_prod=true after explicit user confirmation. Standard $TOP code is "
     "protected: use copy_to_cust, then edit the $CUST copy. Language codes: 0=繁體, 2=简体, 1=English."
 )
 

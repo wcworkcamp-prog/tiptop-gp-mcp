@@ -188,6 +188,7 @@ python tiptop.py setup</div></li>
     <tr><th>類別</th><th>工具</th><th>用途</th><th>性質</th></tr>
     <tr><td>連線</td><td><code>info</code></td><td>檢查連線，顯示環境路徑與 Genero 版本</td><td><span class="tag ro">唯讀</span></td></tr>
     <tr><td rowspan="4">查詢原始碼</td><td><code>find</code></td><td>依程式 / 畫面代號找檔案</td><td><span class="tag ro">唯讀</span></td></tr>
+    <tr><td><code>list_modules</code></td><td>列出標準與客製模組目錄</td><td><span class="tag ro">唯讀</span></td></tr>
     <tr><td><code>grep</code></td><td>全文搜尋原始碼</td><td><span class="tag ro">唯讀</span></td></tr>
     <tr><td><code>read</code></td><td>直接讀取主機檔案（不下載）</td><td><span class="tag ro">唯讀</span></td></tr>
     <tr><td><code>lint</code></td><td>檢查程式撰寫規範（Tab、縮排、註解、客製路徑）</td><td><span class="tag ro">唯讀</span></td></tr>
@@ -200,7 +201,7 @@ python tiptop.py setup</div></li>
     <tr><td><code>diff</code></td><td>比對主機與本機差異</td><td><span class="tag ro">唯讀</span></td></tr>
     <tr><td><code>backups</code></td><td>列出上傳前的備份</td><td><span class="tag ro">本機</span></td></tr>
     <tr><td rowspan="8">寫入 / 建置</td><td><code>build</code></td><td>一次完成：上傳 → r.c2 編譯 → r.l2 連結相關程式</td><td><span class="tag warn">寫入</span></td></tr>
-    <tr><td><code>push</code></td><td>上傳本機檔（含衝突檢查與備份）</td><td><span class="tag warn">寫入</span></td></tr>
+    <tr><td><code>push</code></td><td>上傳本機檔（含衝突檢查；本機備份，主機另留每日 <code>_YYMMDD</code> 備份）</td><td><span class="tag warn">寫入</span></td></tr>
     <tr><td><code>patch</code></td><td>小幅文字替換</td><td><span class="tag warn">寫入</span></td></tr>
     <tr><td><code>compile</code> / <code>link</code></td><td>單獨編譯 / 連結</td><td><span class="tag warn">寫入</span></td></tr>
     <tr><td><code>compile_form</code></td><td>編譯畫面 .42f</td><td><span class="tag warn">寫入</span></td></tr>
@@ -208,6 +209,7 @@ python tiptop.py setup</div></li>
     <tr><td><code>copy_to_cust</code></td><td>把標準程式 / 畫面複製到 <code>$CUST</code> 並調整客製路徑</td><td><span class="tag no">每次確認</span></td></tr>
     <tr><td><code>compile_schema</code></td><td>加表或加欄位後重建 schema（r.s2），失敗自動還原</td><td><span class="tag no">每次確認</span></td></tr>
     <tr><td rowspan="2">診斷</td><td><code>rebuild_status</code></td><td>查看最近一次 rebuild 的結果</td><td><span class="tag ro">唯讀</span></td></tr>
+    <tr><td><code>rebuild</code></td><td>批次編譯 / 連結整個模組；<code>full_rebuild</code> 會先刪除既有編譯檔</td><td><span class="tag no">每次確認</span></td></tr>
     <tr><td><code>shell</code></td><td>在主機執行 ksh 指令（預設拒絕修改檔案的指令）</td><td><span class="tag no">每次確認</span></td></tr>
   </table></div>
 </section>
@@ -219,7 +221,7 @@ python tiptop.py setup</div></li>
     <tr><th>環境</th><th>用途</th><th>路徑</th><th>權限</th></tr>
     <tr><td><code>toptest</code></td><td>測試區（預設）</td><td><code>/u1/toptest</code></td><td><span class="tag ok">可寫入</span></td></tr>
     <tr><td><code>topstd</code></td><td>標準區</td><td><code>/u1/topstd</code></td><td><span class="tag ro">唯讀</span></td></tr>
-    <tr><td><code>topprod</code></td><td>正式區</td><td><code>/u1/topprod</code></td><td><span class="tag no">唯讀・禁止開放</span></td></tr>
+    <tr><td><code>topprod</code></td><td>正式區</td><td><code>/u1/topprod</code></td><td><span class="tag no">唯讀・讀取須確認</span></td></tr>
   </table></div>
   <div class="note">正式上線仍依公司既有程序，由負責人從測試區移轉，<b>不透過本工具直接修改正式區</b>。</div>
 </section>
@@ -229,6 +231,7 @@ python tiptop.py setup</div></li>
   <p class="sub">請所有使用者遵守。</p>
   <div class="note important"><b>密碼不共用。</b>每個人用 <code>python tiptop.py setup</code> 自行輸入。請勿把密碼寫進檔案、指令、聊天內容或 Repo，也不要複製別人的 <code>credential.bin</code>（換了 Windows 帳號也無法解密）。</div>
   <ul>
+    <li>讀取正式區須經使用者確認，並帶 <code>allow_prod=true</code>。</li>
     <li><b>不要修改</b> <code>tiptop.config.json</code> 中 <code>topprod</code> / <code>topstd</code> 的 <code>writable</code> 設定。</li>
     <li><b>標記修改</b>：大家共用 <code>tiptop</code> 帳號，主機端無法分辨是誰改的，請在修改處加上單號、日期與姓名（例如 <code>#FUN-2612001 20261208 王小明</code>）。</li>
     <li><b>先看再上傳</b>：build 前請 Claude 先執行 <code>diff</code>，確認變更內容。</li>
