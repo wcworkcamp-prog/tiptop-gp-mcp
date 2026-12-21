@@ -5,12 +5,13 @@
   "plink": "C:\\Program Files\\PuTTY\\plink.exe",
   "default_env": "toptest",
   "envs": {
-    "toptest": {"profile": "/u1/usr/profile/profile.toptest", "root": "/u1/toptest", "writable": true},
-    "topstd":  {"profile": "/u1/usr/profile/profile.topstd",  "root": "/u1/topstd",  "writable": false},
-    "topprod": {"profile": "/u1/usr/profile/profile.topprod", "root": "/u1/topprod", "writable": false}
+    "toptest": {"profile": "/u1/usr/profile/profile.toptest", "root": "/u1/toptest", "writable": true, "require_allow_prod": false},
+    "topstd":  {"profile": "/u1/usr/profile/profile.topstd",  "root": "/u1/topstd",  "writable": false, "require_allow_prod": false},
+    "topprod": {"profile": "/u1/usr/profile/profile.topprod", "root": "/u1/topprod", "writable": false, "require_allow_prod": true}
   },
   "genero_dev": "/u1/genero.dev",
   "remote_helper_dir": "/u1/usr/tiptop/.claude_tiptop",
+  "remote_backup_default": true,
   "work_dir": "work",
   "backup_dir": "backups",
   "log_dir": "logs",

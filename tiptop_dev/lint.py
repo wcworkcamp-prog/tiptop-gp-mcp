@@ -31,6 +31,19 @@ def strip_code(line: str) -> str:
     return "".join(out)
 
 
+def decode_source(data: bytes) -> tuple[str, str]:
+    """Decode TIPTOP source bytes trying UTF-8, then CP950 (Big5), GB18030, and lossy UTF-8."""
+    try:
+        return data.decode("utf-8", errors="strict"), "utf-8"
+    except UnicodeDecodeError:
+        for enc in ("cp950", "gb18030"):
+            try:
+                return data.decode(enc, errors="strict"), enc
+            except UnicodeDecodeError:
+                continue
+        return data.decode("utf-8", errors="replace"), "utf-8-lossy"
+
+
 def lint(data: bytes, remote: str, limit: int = 80) -> dict:
     issues: list[dict] = []
 
@@ -39,11 +52,9 @@ def lint(data: bytes, remote: str, limit: int = 80) -> dict:
             issues.append({"severity": severity, "rule": rule, "message": message,
                            "count": len(lines), "lines": lines[:20]})
 
-    try:
-        text = data.decode("utf-8")
-    except UnicodeDecodeError as exc:
-        text = data.decode("utf-8", "replace")
-        add("error", "encoding", f"Not valid UTF-8: {exc}", [data[:exc.start].count(b"\n") + 1])
+    text, encoding = decode_source(data)
+    if encoding != "utf-8":
+        add("warning", "encoding", f"File is {encoding}, not strict UTF-8", [1])
     if data.startswith(b"\xef\xbb\xbf"):
         add("error", "bom", "File starts with a UTF-8 BOM", [1])
     crlf = data.count(b"\r\n")
@@ -90,8 +101,8 @@ def lint(data: bytes, remote: str, limit: int = 80) -> dict:
              and not ("NOT NULL" in l.upper() and "REQUIRED" in l.upper())])
 
     n = {s: sum(x["severity"] == s for x in issues) for s in ("error", "warning", "info")}
-    return {"total_lines": len(lines) - (lines[-1] == ""), "errors": n["error"], "warnings": n["warning"],
-            "issues": issues[:limit]}
+    return {"encoding": encoding, "total_lines": len(lines) - (lines[-1] == ""),
+            "errors": n["error"], "warnings": n["warning"], "issues": issues[:limit]}
 
 
 def adjust_for_cust(data: bytes, std_mod: str, cust_mod: str, cust_forms: set[str]) -> tuple[bytes, list[str], list[str]]:

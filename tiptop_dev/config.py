@@ -22,6 +22,7 @@ class EnvCfg:
     profile: str
     root: str
     writable: bool
+    require_allow_prod: bool = False
 
 
 @dataclass
@@ -37,6 +38,7 @@ class Config:
     work_dir: Path
     backup_dir: Path
     log_dir: Path
+    remote_backup_default: bool = False
     command_timeout: int = 180
     max_output_chars: int = 60000
     raw: dict = field(default_factory=dict)
@@ -63,7 +65,13 @@ def _plink(configured: str) -> str:
 def load() -> Config:
     data = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
     envs = {
-        k: EnvCfg(k, v["profile"], v["root"].rstrip("/"), bool(v.get("writable", False)))
+        k: EnvCfg(
+            k,
+            v["profile"],
+            v["root"].rstrip("/"),
+            bool(v.get("writable", False)),
+            bool(v.get("require_allow_prod", k == "topprod")),
+        )
         for k, v in data["envs"].items()
     }
     return Config(
@@ -78,6 +86,7 @@ def load() -> Config:
         work_dir=_abs(data.get("work_dir", "work")),
         backup_dir=_abs(data.get("backup_dir", "backups")),
         log_dir=_abs(data.get("log_dir", "logs")),
+        remote_backup_default=bool(data.get("remote_backup_default", False)),
         command_timeout=int(data.get("command_timeout", 180)),
         max_output_chars=int(data.get("max_output_chars", 60000)),
         raw=data,

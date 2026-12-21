@@ -9,6 +9,8 @@ from .ops import Tiptop
 ENV = {"type": "string", "description": "TIPTOP env: toptest (default, writable), topstd, topprod (read-only unless enabled in config)"}
 PATH = {"type": "string", "description": "Remote file: 'cap/4gl/saapt110.4gl', '/u1/toptest/topcust/cap/4gl/x.4gl', its local mirror path under work/, or 'cust:<path>' / 'std:<path>' for other files, e.g. std:config/top.global"}
 ALLOW_STD = {"type": "boolean", "default": False, "description": "Allow changing standard $TOP code. Only when the user explicitly asked for it."}
+ALLOW_PROD = {"type": "boolean", "default": False, "description": "Allow read-only query/command against topprod. Only after explicit user confirmation."}
+REMOTE_BACKUP = {"type": "boolean", "description": "Create server-side <name>_YYMMDD backup before overwriting (default from tiptop.config.json remote_backup_default)."}
 
 
 def _s(props: dict, required: list[str] | None = None) -> dict:
@@ -19,10 +21,13 @@ TOOLS: list[dict[str, Any]] = [
     {"name": "info", "fn": "info", "args": {"env": "env_name"},
      "description": "Check the SSH session and show env paths (TOP, CUST, ORACLE_SID, Genero version) and whether the env is writable.",
      "schema": _s({"env": ENV})},
+    {"name": "list_modules", "fn": "list_modules", "args": {"env": "env_name", "scope": "scope"},
+     "description": "List TIPTOP standard ($TOP) and customised ($CUST) module directories.",
+     "schema": _s({"env": ENV, "scope": {"type": "string", "enum": ["all", "cust", "std"], "default": "all"}})},
     {"name": "find", "fn": "find", "args": {"query": "query", "env": "env_name", "kinds": "kinds", "limit": "limit"},
-     "description": "Find source files whose name contains a program/form id, in $CUST and $TOP (42m copies excluded).",
+     "description": "Find source/artifact files whose name contains a program/form id, in $CUST and $TOP (maxdepth 5; /42m/ excluded unless '42m' is in kinds).",
      "schema": _s({"query": {"type": "string"}, "env": ENV,
-                   "kinds": {"type": "string", "description": "comma list of extensions, default 4gl,per,4fd,42r"},
+                   "kinds": {"type": "string", "description": "comma list of extensions, default 4gl,per,4fd,42r,42f,42x,global,sch,sql,4ad,4tm"},
                    "limit": {"type": "integer", "default": 80}}, ["query"])},
     {"name": "grep", "fn": "grep",
      "args": {"pattern": "pattern", "env": "env_name", "module": "module", "scope": "scope", "ext": "ext",
@@ -49,20 +54,20 @@ TOOLS: list[dict[str, Any]] = [
     {"name": "diff", "fn": "diff", "args": {"path": "path", "env": "env_name"},
      "description": "Unified diff between the current server file and the local mirror copy.",
      "schema": _s({"path": PATH, "env": ENV}, ["path"])},
-    {"name": "push", "fn": "push", "args": {"path": "path", "env": "env_name", "force": "force", "reason": "reason", "allow_std": "allow_std"},
+    {"name": "push", "fn": "push", "args": {"path": "path", "env": "env_name", "force": "force", "reason": "reason", "allow_std": "allow_std", "remote_backup": "remote_backup"},
      "description": "Upload the local mirror copy to the server: refuses if the server file changed since pull (unless force), "
-                    "saves a local backup, strips a BOM and keeps the server file's CRLF/LF style, writes atomically, logs to logs/audit.jsonl.",
-     "schema": _s({"allow_std": ALLOW_STD, "path": PATH, "env": ENV, "force": {"type": "boolean", "default": False},
+                    "saves a local backup (and optional server-side <name>_YYMMDD backup), strips a BOM and keeps the server file's CRLF/LF style, writes atomically, logs to logs/audit.jsonl.",
+     "schema": _s({"allow_std": ALLOW_STD, "remote_backup": REMOTE_BACKUP, "path": PATH, "env": ENV, "force": {"type": "boolean", "default": False},
                    "reason": {"type": "string", "description": "short note for the audit log / git history"}}, ["path"])},
-    {"name": "patch", "fn": "patch", "args": {"path": "path", "old": "old", "new": "new", "env": "env_name", "replace_all": "replace_all", "allow_std": "allow_std"},
+    {"name": "patch", "fn": "patch", "args": {"path": "path", "old": "old", "new": "new", "env": "env_name", "replace_all": "replace_all", "allow_std": "allow_std", "remote_backup": "remote_backup"},
      "description": "Exact text replacement in a remote file (via the local mirror, with the same safety as push). "
                     "Prefer pull + Edit + build for multi-place changes.",
-     "schema": _s({"allow_std": ALLOW_STD, "path": PATH, "old": {"type": "string"}, "new": {"type": "string"}, "env": ENV,
+     "schema": _s({"allow_std": ALLOW_STD, "remote_backup": REMOTE_BACKUP, "path": PATH, "old": {"type": "string"}, "new": {"type": "string"}, "env": ENV,
                    "replace_all": {"type": "boolean", "default": False}}, ["path", "old", "new"])},
-    {"name": "build", "fn": "build", "args": {"path": "path", "env": "env_name", "link": "link", "allow_std": "allow_std"},
+    {"name": "build", "fn": "build", "args": {"path": "path", "env": "env_name", "link": "link", "allow_std": "allow_std", "remote_backup": "remote_backup"},
      "description": "One step: push the mirror copy if changed -> r.c2 compile -> r.l2 link every program whose gal_file "
                     "link list contains this 4GL. Returns structured compile errors (line, message, error code).",
-     "schema": _s({"allow_std": ALLOW_STD, "path": PATH, "env": ENV,
+     "schema": _s({"allow_std": ALLOW_STD, "remote_backup": REMOTE_BACKUP, "path": PATH, "env": ENV,
                    "link": {"type": "string", "default": "auto",
                             "description": "'auto' (from gal_file), 'none', or comma list of program ids"}}, ["path"])},
     {"name": "compile", "fn": "compile", "args": {"path": "path", "env": "env_name", "module": "module", "prog": "prog", "allow_std": "allow_std"},
@@ -71,25 +76,28 @@ TOOLS: list[dict[str, Any]] = [
     {"name": "link", "fn": "link", "args": {"programs": "programs", "env": "env_name"},
      "description": "Link program(s) to .42r with r.l2 (program ids as in zz_file, e.g. aapt110; or lib/sub/qry).",
      "schema": _s({"programs": {"type": "array", "items": {"type": "string"}}, "env": ENV}, ["programs"])},
-    {"name": "compile_form", "fn": "compile_form", "args": {"path": "path", "env": "env_name", "module": "module", "form": "form", "allow_std": "allow_std"},
-     "description": "Compile a form to .42f (r.f2.4fd if <mod>/4fd/<form>.4fd exists, else r.f2.per).",
-     "schema": _s({"allow_std": ALLOW_STD, "path": PATH, "env": ENV, "module": {"type": "string"}, "form": {"type": "string"}})},
-    {"name": "program", "fn": "program", "args": {"prog_id": "prog_id", "env": "env_name", "lang": "lang"},
-     "description": "Program profile from the DB: name (gaz_file), run command (zz_file), and every linked 4GL object with its source path (gal_file).",
-     "schema": _s({"prog_id": {"type": "string"}, "env": ENV, "lang": {"type": "string", "default": "0",
-                                                                     "description": "0=繁體 2=简体 1=English"}}, ["prog_id"])},
-    {"name": "table", "fn": "table", "args": {"name": "name", "env": "env_name", "lang": "lang"},
-     "description": "Describe a TIPTOP table: columns, types, nullability, primary key, and field descriptions from gaq_file.",
-     "schema": _s({"name": {"type": "string", "description": "e.g. apa_file"}, "env": ENV,
-                   "lang": {"type": "string", "default": "0"}}, ["name"])},
-    {"name": "sql", "fn": "sql", "args": {"query": "query", "env": "env_name", "max_rows": "max_rows"},
-     "description": "Run ONE read-only SELECT/WITH query on the env's Oracle schema (ds) via the server's own fglprofile login. Returns rows as objects.",
-     "schema": _s({"query": {"type": "string"}, "env": ENV, "max_rows": {"type": "integer", "default": 200}}, ["query"])},
-    {"name": "shell", "fn": "shell", "args": {"command": "command", "env": "env_name", "allow_write": "allow_write", "timeout": "timeout"},
-     "description": "Run a diagnostic ksh command on the server with the env profile sourced. Commands that modify files are "
-                    "refused unless allow_write=true (only when the user asked for it; never on read-only envs).",
+    {"name": "compile_form", "fn": "compile_form", "args": {"path": "path", "env": "env_name", "module": "module", "form": "form", "mode": "mode", "allow_std": "allow_std"},
+     "description": "Compile a form to .42f (mode='auto' picks r.f2.4fd if <mod>/4fd/<form>.4fd exists, else r.f2.per).",
+     "schema": _s({"allow_std": ALLOW_STD, "path": PATH, "env": ENV, "module": {"type": "string"}, "form": {"type": "string"},
+                   "mode": {"type": "string", "enum": ["auto", "4fd", "per"], "default": "auto"}})},
+    {"name": "program", "fn": "program", "args": {"prog_id": "prog_id", "env": "env_name", "lang": "lang", "allow_prod": "allow_prod"},
+     "description": "Program profile from the DB: name (gaz_file), run command (zz_file), and every linked 4GL object with its source path (gal_file). Querying topprod requires allow_prod=true.",
+     "schema": _s({"prog_id": {"type": "string"}, "env": ENV, "allow_prod": ALLOW_PROD,
+                   "lang": {"type": "string", "default": "0", "description": "0=繁體 2=简体 1=English"}}, ["prog_id"])},
+    {"name": "table", "fn": "table", "args": {"name": "name", "env": "env_name", "lang": "lang", "allow_prod": "allow_prod"},
+     "description": "Describe a TIPTOP table: columns, types, nullability, primary key, ds.sch column count, and field descriptions from gaq_file. Querying topprod requires allow_prod=true.",
+     "schema": _s({"name": {"type": "string", "description": "e.g. apa_file"}, "env": ENV, "allow_prod": ALLOW_PROD,
+                   "lang": {"type": "string", "default": "0", "description": "0=繁體 2=简体 1=English"}}, ["name"])},
+    {"name": "sql", "fn": "sql", "args": {"query": "query", "env": "env_name", "max_rows": "max_rows", "engine": "engine", "allow_prod": "allow_prod"},
+     "description": "Run ONE read-only SELECT/WITH query on Oracle schema (ds). engine='auto' (default) uses fast DBMS_XMLGEN JSON helper and falls back to sqlplus (wide tables / >3900-byte queries; honors TIPTOP_RO_USER_*). Querying topprod requires allow_prod=true.",
+     "schema": _s({"query": {"type": "string"}, "env": ENV, "max_rows": {"type": "integer", "default": 200},
+                   "engine": {"type": "string", "enum": ["auto", "xml", "sqlplus"], "default": "auto"},
+                   "allow_prod": ALLOW_PROD}, ["query"])},
+    {"name": "shell", "fn": "shell", "args": {"command": "command", "env": "env_name", "allow_write": "allow_write", "allow_prod": "allow_prod", "timeout": "timeout"},
+     "description": "Run a diagnostic ksh command on the server with the env profile sourced. Mutating commands are "
+                    "refused unless allow_write=true (never on read-only envs). Querying topprod requires allow_prod=true.",
      "schema": _s({"command": {"type": "string"}, "env": ENV, "allow_write": {"type": "boolean", "default": False},
-                   "timeout": {"type": "integer", "default": 120}}, ["command"])},
+                   "allow_prod": ALLOW_PROD, "timeout": {"type": "integer", "default": 120}}, ["command"])},
     {"name": "backups", "fn": "backups", "args": {"path": "path", "env": "env_name"},
      "description": "List local backups taken before each push of a file (newest first).",
      "schema": _s({"path": PATH, "env": ENV}, ["path"])},
@@ -106,19 +114,19 @@ TOOLS: list[dict[str, Any]] = [
                    "overwrite": {"type": "boolean", "default": False, "description": "replace an existing customisation; only if the user asked"},
                    "reason": {"type": "string"}}, ["std_path"])},
     {"name": "lint", "fn": "lint", "args": {"path": "path", "env": "env_name", "server": "server"},
-     "description": "Check a .4gl/.per against the site coding standard (tabs, 3-space indent in tagged blocks, { } comments, "
+     "description": "Check a .4gl/.per/.4fd against the site coding standard (tabs, 3-space indent in tagged blocks, { } comments, "
                     "top.global/cl_setup/WITH FORM in $CUST, header note, NOT NULL/REQUIRED). Checks the local mirror copy if there is one.",
      "schema": _s({"path": PATH, "env": ENV, "server": {"type": "boolean", "default": False,
                                                        "description": "check the server file instead of the mirror copy"}}, ["path"])},
     {"name": "dict", "fn": "dictionary",
-     "args": {"kind": "kind", "target": "target", "env": "env_name", "lang": "lang", "max_rows": "max_rows"},
+     "args": {"kind": "kind", "target": "target", "env": "env_name", "lang": "lang", "max_rows": "max_rows", "allow_prod": "allow_prod"},
      "description": "TIPTOP setup lookups: reverse_link (programs linking a 4GL object, gal_file), message (ze_file text), "
                     "qry (gab_file lookup windows), module (gao_file), form (gax/gae/gav settings and labels). "
-                    "Use program / table for programs and tables.",
+                    "Use program / table for programs and tables. Querying topprod requires allow_prod=true.",
      "schema": _s({"kind": {"type": "string", "enum": ["reverse_link", "message", "qry", "module", "form"]},
                    "target": {"type": "string", "description": "object / message code / qry id / module / form id; % is a wildcard except for form"},
                    "env": ENV, "lang": {"type": "string", "default": "0", "description": "0=繁體 2=简体 1=English"},
-                   "max_rows": {"type": "integer", "default": 200}}, ["kind"])},
+                   "max_rows": {"type": "integer", "default": 200}, "allow_prod": ALLOW_PROD}, ["kind"])},
     {"name": "compile_schema", "fn": "compile_schema", "args": {"env": "env_name", "db": "db", "table": "table"},
      "description": "Regenerate <db>.sch with r.s2 after table/column changes. The schema is shared by everyone compiling in the env, "
                     "so run it only when the user asked. The old schema is backed up on the server and restored if r.s2 fails.",
@@ -127,6 +135,14 @@ TOOLS: list[dict[str, Any]] = [
     {"name": "rebuild_status", "fn": "rebuild_status", "args": {"env": "env_name", "tail": "tail"},
      "description": "Read-only: latest TIPTOP rebuild log ($TOP/tmp/rebuild.*.out) and the end of rebuild.err.",
      "schema": _s({"env": ENV, "tail": {"type": "integer", "default": 40}})},
+    {"name": "rebuild", "fn": "rebuild",
+     "args": {"mode": "mode", "modules": "modules", "shared_libs": "shared_libs", "env": "env_name", "allow_std": "allow_std", "confirm_destructive": "confirm_destructive"},
+     "description": "Inspect rebuild logs or batch-compile/link modules over the shared SSH session. mode='status' is read-only; 'compile_modules'/'link_modules' safely compile/link specified modules; 'full_rebuild' runs TIPTOP rebuild c (requires confirm_destructive=true).",
+     "schema": _s({"mode": {"type": "string", "enum": ["status", "compile_modules", "link_modules", "full_rebuild"], "default": "status"},
+                   "modules": {"type": "array", "items": {"type": "string"}},
+                   "shared_libs": {"type": "array", "items": {"type": "string"}},
+                   "env": ENV, "allow_std": ALLOW_STD,
+                   "confirm_destructive": {"type": "boolean", "default": False}})},
 ]
 
 BY_NAME = {t["name"]: t for t in TOOLS}

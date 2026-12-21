@@ -48,7 +48,7 @@ class Base(unittest.TestCase):
         cfg = config.load()
         cfg.work_dir, cfg.backup_dir, cfg.log_dir = (self.tmp / d for d in ("work", "backups", "logs"))
         cfg.remote_helper_dir = f"{base}/helper"
-        cfg.envs = {n: EnvCfg(n, f"{base}/profile.{n}", f"{base}/{n}", n == "toptest") for n in ("toptest", "topprod")}
+        cfg.envs = {n: EnvCfg(n, f"{base}/profile.{n}", f"{base}/{n}", n == "toptest", n == "topprod") for n in ("toptest", "topprod")}
         for n in cfg.envs:
             for d in ("tiptop/aap/4gl", "tiptop/aap/4fd", "tiptop/schema", "tiptop/tmp", "tiptop/config", "topcust/cap/42f", "bin"):
                 (self.tmp / n / d).mkdir(parents=True)
@@ -190,6 +190,74 @@ class Lint(Base):
     def test_rebuild_status(self):
         (self.top / "tmp/rebuild.01010101.out").write_text("done\n", newline="\n")
         self.assertEqual(self.tt.rebuild_status()["latest"], "done")
+
+
+class Enhancements(Base):
+    def test_cp950_read_diff_lint(self):
+        big5 = "# 測試註解\nMAIN\n   DISPLAY 'OK'\nEND MAIN\n".encode("cp950")
+        p = self.cust / "cap/4gl/big5test.4gl"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(big5)
+        r = self.tt.read("cap/4gl/big5test.4gl")
+        self.assertEqual(r["encoding"], "cp950")
+        self.assertIn("測試註解", r["content"])
+        pl = self.tt.pull("cap/4gl/big5test.4gl")
+        self.assertIn("cp950", pl["encoding"])
+        d = self.tt.diff("cap/4gl/big5test.4gl")
+        self.assertEqual(d["encoding"], "cp950")
+        ln = self.tt.lint("cap/4gl/big5test.4gl")
+        self.assertEqual(ln["encoding"], "cp950")
+        with self.assertRaisesRegex(TiptopError, "not UTF-8"):
+            self.tt.patch("cap/4gl/big5test.4gl", "OK", "NO")
+
+    def test_remote_yymmdd_backup(self):
+        import datetime as dt
+        p = self.cust / "cap/4gl/rbak.4gl"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(b"MAIN\nEND MAIN\n")
+        self.tt.pull("cap/4gl/rbak.4gl")
+        res = self.tt.patch("cap/4gl/rbak.4gl", "END MAIN", "#x\nEND MAIN", remote_backup=True)
+        expected = f"rbak_{dt.datetime.now():%y%m%d}"
+        self.assertTrue((p.parent / expected).is_file())
+        self.assertEqual((p.parent / expected).read_bytes(), b"MAIN\nEND MAIN\n")
+        self.assertTrue(res["remote_backup"].endswith(expected))
+
+    def test_topprod_read_protection(self):
+        for fn in (
+            lambda: self.tt.sql("select 1 from dual", "topprod"),
+            lambda: self.tt.table("apa_file", "topprod"),
+            lambda: self.tt.program("aapt110", "topprod"),
+            lambda: self.tt.dictionary("module", "AAP", "topprod"),
+            lambda: self.tt.shell("ls", "topprod"),
+            lambda: self.tt.shell(f"ls {self.base}/topprod", "toptest"),
+        ):
+            with self.assertRaisesRegex(TiptopError, "allow_prod"):
+                fn()
+
+    def test_sql_validation_and_wide_fallback(self):
+        for bad in ("DELETE FROM x", "SELECT 1; SELECT 2", "SELECT * FROM x FOR UPDATE", "SELECT dbms_lock.sleep(1) FROM dual"):
+            with self.assertRaises(TiptopError, msg=bad):
+                ops._validate_readonly_sql(bad)
+        self.assertEqual(ops._validate_readonly_sql("SELECT 'DELETE; -- ' AS s FROM dual;"), "SELECT 'DELETE; -- ' AS s FROM dual")
+        # Simulate wide row XML overflow -> auto fallback to sqlplus
+        self.tt._sql_xml = lambda env, w, lim: (_ for _ in ()).throw(TiptopError("XML_ROW_OVERFLOW: truncated"))
+        self.tt._run_sqlplus = lambda env, w, prefer_ro=True: "COL1 | COL2\n1 | 2"
+        res = self.tt.sql("select 1 from dual", engine="auto")
+        self.assertEqual(res["engine"], "sqlplus")
+        self.assertIn("fallback_reason", res)
+        self.assertIn("COL1", res["result"])
+
+    def test_rebuild_guards_and_list_modules(self):
+        (self.cust / "cap/4gl").mkdir(parents=True, exist_ok=True)
+        mods = self.tt.list_modules()
+        self.assertIn("cap", mods["topcust"])
+        self.assertIn("aap", mods["tiptop"])
+        with self.assertRaisesRegex(TiptopError, "confirm_destructive"):
+            self.tt.rebuild(mode="full_rebuild", modules=["cap"])
+        with self.assertRaisesRegex(TiptopError, "standard"):
+            self.tt.rebuild(mode="compile_modules", modules=["aap"])
+        with self.assertRaisesRegex(TiptopError, "read-only"):
+            self.tt.rebuild(mode="compile_modules", modules=["cap"], env_name="topprod")
 
 
 if __name__ == "__main__":

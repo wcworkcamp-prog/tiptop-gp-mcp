@@ -1,6 +1,6 @@
 ---
 name: tiptop-4gl
-description: Use for any work on TIPTOP ERP GP5.0 programs on the AP server 10.10.10.10 (tiptop-ap) (Genero 2.02 4GL .4gl, forms .per/.4fd, link .42r) - reading, searching, modifying, compiling (r.c2), linking (r.l2), form compiling, looking up programs/tables/fields in the DB, or fixing compile errors.
+description: Use for any work on TIPTOP ERP GP5.0 programs on the AP server 10.10.10.10 (tiptop-ap) (Genero 2.02 4GL .4gl, forms .per/.4fd, link .42r) - reading, searching, modifying, compiling (r.c2), linking (r.l2), form compiling, batch rebuild, looking up programs/tables/fields in the DB, or fixing compile errors.
 ---
 
 # TIPTOP GP5.0 / Genero 2.02 development
@@ -37,6 +37,11 @@ the CLI, run from the project root: `python tiptop.py <tool> key=value ...` (`py
 ## Safety rules
 - Default env `toptest` is the only writable env. `topprod`/`topstd` are read-only by config
   (`tiptop.config.json` → `envs.<env>.writable`); never edit that file to enable them yourself - only the user may.
+- Querying `topprod` via `sql`, `table`, `program`, `dict`, or `shell` requires `allow_prod=true` ONLY after explicit user confirmation.
+- `push`/`patch`/`build` create a local backup under `backups/<env>/` and (when `remote_backup_default=true` or `remote_backup=true`) a server-side `<name>_YYMMDD` backup once per day before overwriting.
+- `sql` uses `engine='auto'` by default (fast `DBMS_XMLGEN` JSON helper with automatic fallback to `sqlplus` for wide tables or >3900-byte queries; honors `TIPTOP_RO_USER_*`).
+- `rebuild` supports `status`, `compile_modules`, `link_modules`, and `full_rebuild` (requires `confirm_destructive=true`) over the shared SSH session.
+- Legacy non-UTF-8 files (CP950/Big5, GB18030) decode cleanly in `read`/`diff`/`lint` while `pull` preserves raw bytes and `patch` refuses non-UTF-8 to prevent corruption.
 - Standard `$TOP` files are protected in every writing/compiling tool; `allow_std=true` only when the user explicitly
   asked to change standard code. The same goes for `copy_to_cust overwrite=true`, which replaces a customisation.
 - `push` refuses when the server copy changed since `pull` (someone else edited it). Then run `diff`,
