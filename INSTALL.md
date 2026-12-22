@@ -10,7 +10,7 @@
    ```powershell
    python tiptop.py setup
    ```
-   套件內的主機 `10.10.10.10` 是範例位址，請先在 `tiptop.config.json` 的 `host` 填入實際 AP 主機。
+   套件內的主機 `10.10.10.10` 與帳號密碼（`tiptop` / `tiptop`）皆為範例佔位值，請先在 `tiptop.config.json` 的 `host`（及 `user`）填入實際 AP 主機，再用 `setup` 設定自己的密碼。
 3. 如果 `tiptop.config.json` 的 `hostkey` 是空白，第一次要先確認主機金鑰（已有值就跳過）：
    ```powershell
    & "C:\Program Files\PuTTY\plink.exe" -ssh tiptop@10.10.10.10 exit

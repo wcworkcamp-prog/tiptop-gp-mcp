@@ -76,7 +76,9 @@ class Agents(unittest.TestCase):
         old = json.loads((agents.ROOT / "tiptop.config.json").read_text(encoding="utf-8"))
         cfg = json.loads(z.read("tiptop-mcp/tiptop.config.json"))
         self.assertEqual(cfg, old | {"host": "192.0.2.7", "hostkey": ""})
-        self.assertIn(b"192.0.2.7 (other-ap)", z.read("tiptop-mcp/.claude/skills/tiptop-4gl/SKILL.md"))
+        skill = z.read("tiptop-mcp/.claude/skills/tiptop-4gl/SKILL.md")
+        self.assertIn(b"192.0.2.7 (other-ap)", skill)
+        self.assertNotIn(b"(tiptop-ap)", skill)
         for n in z.namelist():
             self.assertNotIn(old["host"].encode(), z.read(n), n)
 

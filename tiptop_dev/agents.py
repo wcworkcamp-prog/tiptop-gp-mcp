@@ -148,9 +148,14 @@ def export(dest: str | None = None, host: str | None = None, hostname: str | Non
         for f in files:
             data = f.read_bytes()
             if host and host != cfg["host"]:
+                old_host = re.escape(cfg["host"]).encode()
                 shown = f"{host} ({hostname})" if hostname and f.suffix != ".json" else host
                 data = data.replace(f"@{cfg['host']}".encode(), f"@{host}".encode())  # commands: address only
-                data = data.replace(cfg["host"].encode(), shown.encode())
+                if hostname and f.suffix != ".json":
+                    # Replace an existing "host (old-hostname)" label cleanly instead of duplicating it.
+                    data = re.sub(old_host + rb"(?: \([A-Za-z0-9._-]+-ap\))?", shown.encode(), data)
+                else:
+                    data = data.replace(cfg["host"].encode(), shown.encode())
                 if f.name == "tiptop.config.json" and cfg.get("hostkey"):  # the pinned key belongs to the old server
                     data = data.replace(cfg["hostkey"].encode(), b"")
             z.writestr(zipfile.ZipInfo.from_file(f, "tiptop-mcp/" + f.relative_to(ROOT).as_posix()), data, zipfile.ZIP_DEFLATED)

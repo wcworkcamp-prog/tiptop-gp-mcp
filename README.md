@@ -41,9 +41,9 @@ Optional, so Claude doesn't ask before each call: add to `.claude/settings.local
 `python tiptop.py export` writes `dist/tiptop-mcp-<version>.zip` (no passwords, no `work/`). On the other PC follow its
 `INSTALL.md`: `python tiptop.py install all` registers the server and skill in Codex, Claude Code and Antigravity.
 
-The AP server address in this repository is a placeholder (`10.10.10.10`). Set the real `host` and `hostkey` in
-`tiptop.config.json` first; see `INSTALL.md` (中文) for the full steps. `reference/tiptop_functions.md` lists the standard
-`cl_*` functions.
+The AP server address and login in this repository are placeholders (`10.10.10.10`, `tiptop` / `tiptop`). Set the real
+`host`, `user` and `hostkey` in `tiptop.config.json` and run `python tiptop.py setup` for your password first; see
+`INSTALL.md` (中文) for the full steps. `reference/tiptop_functions.md` lists the standard `cl_*` functions.
 
 ## What is better than the Antigravity skill
 | | Antigravity `tiptop-ap` | this toolkit |
