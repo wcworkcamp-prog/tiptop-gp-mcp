@@ -160,7 +160,7 @@ python tiptop.py setup</div></li>
     <div class="prompt"><q>在 saapt110 單身新增檢查：數量不可為負，改完編譯連結</q><span>修改 → build</span></div>
     <div class="prompt"><q>這支編譯錯誤 -4369，幫我修好</q><span>解析錯誤並修正</span></div>
   </div>
-  <div class="note">需求越具體越好：寫出<b>程式代號</b>、<b>欄位</b>、<b>規則</b>與<b>修改單號</b>（例如 FUN-2612001），Claude 會依現有註解慣例標記修改處。</div>
+  <div class="note">需求越具體越好：寫出<b>程式代號</b>、<b>欄位</b>、<b>規則</b>與<b>修改單號</b>（例如 FUN-2612001）。註解會依規範寫在檔頭最後一列（<code>DATABASE</code> / <code>GLOBALS</code> 之前）、作者預設小寫 <code>by AI</code>（若指定人員則依指定），新增 <code>FUNCTION</code> 一律放程式碼最後面。</div>
 </section>
 
 <section id="flow">
@@ -233,7 +233,7 @@ python tiptop.py setup</div></li>
   <ul>
     <li>讀取正式區須經使用者確認，並帶 <code>allow_prod=true</code>。</li>
     <li><b>不要修改</b> <code>tiptop.config.json</code> 中 <code>topprod</code> / <code>topstd</code> 的 <code>writable</code> 設定。</li>
-    <li><b>標記修改</b>：大家共用 <code>tiptop</code> 帳號，主機端無法分辨是誰改的，請在修改處加上單號、日期與姓名（例如 <code>#FUN-2612001 20261208 王小明</code>）。</li>
+    <li><b>標記修改</b>：大家共用 <code>tiptop</code> 帳號，主機端無法分辨是誰改的。修改處請加上單號、日期與作者（預設小寫 <code>by AI</code>，若有指定人員則依指定，例如 <code>#FUN-2612001 261223 by AI</code>）；檔頭註解加在註解區塊最後一列（<code>DATABASE</code> / <code>GLOBALS</code> 之前），新增的 <code>FUNCTION</code> 一律加在程式碼最後面。</li>
     <li><b>先看再上傳</b>：build 前請 Claude 先執行 <code>diff</code>，確認變更內容。</li>
     <li><b>大表查詢加條件</b>：<code>apa_file</code>、<code>tlf_file</code> 等大表請加 WHERE 條件。</li>
     <li><b>紀錄在本機</b>：<code>logs\audit.jsonl</code>、<code>backups\</code>、<code>work\</code> 只存在你的電腦，不會同步到 Repo。</li>

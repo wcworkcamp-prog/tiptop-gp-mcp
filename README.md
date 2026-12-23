@@ -4,7 +4,7 @@
 
 **讓支援 MCP 的 AI 助理直接連線 AP 主機，安全地查詢、修改、編譯、連結與檢核 TIPTOP ERP GP5.0（Genero 2.02）程式與資料庫**
 
-![Version](https://img.shields.io/badge/version-1.3.1-2563eb?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.3.2-2563eb?style=flat-square)
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776ab?style=flat-square&logo=python&logoColor=white)
 ![Dependencies](https://img.shields.io/badge/dependencies-stdlib%20only-16a34a?style=flat-square)
 ![TIPTOP](https://img.shields.io/badge/TIPTOP-GP5.0%20%7C%20Genero%202.02-f59e0b?style=flat-square)
@@ -160,7 +160,7 @@ flowchart LR
 | `diff` | 產生伺服器現況與本地鏡像之間的 unified diff | `path`, `allow_prod` |
 | `push` | 上傳本地鏡像（衝突偵測、自動雙備份、保留換行與去 BOM、原子寫入、稽核紀錄） | `path`, `force`, `reason`, `remote_backup`, `allow_std` |
 | `patch` | 精準字串取代（經由本地鏡像與完整推播安全檢查；拒絕非 UTF-8 檔防亂碼） | `path`, `old`, `new`, `replace_all`, `allow_std` |
-| `lint` | 依編碼規範檢查 `.4gl` / `.per` / `.4fd`（縮排、Tab、註解、`top.global`/`WITH FORM` 等） | `path`, `server`, `allow_prod` |
+| `lint` | 依編碼規範檢查 `.4gl` / `.per` / `.4fd`（縮排、Tab、註解、`top.global`/`WITH FORM`、檔頭註解於 `DATABASE`/`GLOBALS` 前等） | `path`, `server`, `allow_prod` |
 
 ### ⚙️ 編譯、連結、客製與重建
 
@@ -221,7 +221,10 @@ python tiptop.py sql "query=select gaz03 from gaz_file where gaz01='aapt110'"
 - **💾 雙重備份與稽核**：`push` / `patch` / `build` 會建立本地 `backups/<env>/` 備份、記錄至 `logs/audit.jsonl`；當 `remote_backup_default=true` 時，額外在伺服器保留當日首版的 `<name>_YYMMDD` 備份。
 - **⚔️ 併發保護**：`pull` 時記錄 md5 基線，推播前若偵測到伺服器檔案已被他人修改，將拒絕覆蓋。
 - **🧱 唯讀 SQL 守門**：只允許單一 `SELECT` / `WITH`，禁用 `HOST` 與變數替換（`&` 視為字面值）；`TIPTOP_RO_USER/_PASS/_SRC`（或 `..._<ENV>`）環境變數僅用於 `sqlplus` 引擎。
-- **✍️ 團隊可追溯性**：若多人共用 `tiptop` SSH 帳號，請務必於修改處加上異動標籤（例如 `#FUN-xxxxxxx` / `#MOD-...` + 日期 + 姓名）。
+- **✍️ 團隊可追溯性與異動規範**：若多人共用 `tiptop` SSH 帳號，請於修改處加上異動標籤（例如 `#FUN-xxxxxxx` / `#MOD-...` + 日期 + 作者）：
+  - 檔頭註解一律加在註解區塊**最後一列**（`DATABASE` / `GLOBALS` 之前）。
+  - 新增的 `FUNCTION` 一律加在 **`.4gl` 程式碼最後面**。
+  - 註解作者預設小寫 **`by AI`**（例：`#FUN-2612001 261223 by AI`）；若有指定人員則依指定。
 
 > [!TIP]
 > 在支援工具權限控管的 AI 用戶端中，建議將以下高風險工具保留為**每次手動確認**：`shell`、`restore`、`rebuild`、`copy_to_cust`、`compile_schema`。
@@ -309,5 +312,6 @@ git pull
 
 ### 近期版本
 
+- **`v1.3.2`**：明確訂定程式異動規範（檔頭註解加於 `DATABASE`/`GLOBALS` 前最後一列、新增 `FUNCTION` 置於 `.4gl` 檔尾、作者預設小寫 `by AI` 除非指定人員）；`lint` 的 `header_comment` 檢查範圍放寬為整個檔頭區塊（不再限前 60 行），並同步更新 `SKILL.md`、MCP `INSTRUCTIONS`、`tools.py`、`使用說明.html` 與離線測試。
 - **`v1.3.1`**：修正 `export --host --hostname` 替換既有主機標籤時的重複問題並補齊回歸測試；釐清佔位登入資訊說明。
 - **`v1.3.0`**：強化全工具 `topprod` 讀取守門（`allow_prod`）、修正 SQL 驗證與 `sqlplus` 安全性（停用 `HOST`、字面值 `&`、密碼改走 stdin）、新增遠端每日備份與編碼警告、`link_modules` 自動略過非程式物件。

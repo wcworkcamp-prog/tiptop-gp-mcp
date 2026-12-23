@@ -17,7 +17,10 @@ INSTRUCTIONS = (
     "local mirror file with Edit -> lint -> build (push with optional remote _YYMMDD backup + r.c2 + r.l2 with "
     "structured errors). Default env toptest; topprod/topstd are read-only by config, and reading topprod with "
     "any tool requires allow_prod=true after explicit user confirmation. Standard $TOP code is "
-    "protected: use copy_to_cust, then edit the $CUST copy. Language codes: 0=繁體, 2=简体, 1=English."
+    "protected: use copy_to_cust, then edit the $CUST copy. Code-change conventions: append header comments "
+    "at the last line before DATABASE/GLOBALS, place new FUNCTIONs at the end of the .4gl file, and default "
+    "the comment author to lowercase 'by AI' unless the user specifies a person. "
+    "Language codes: 0=繁體, 2=简体, 1=English."
 )
 
 

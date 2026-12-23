@@ -182,6 +182,15 @@ class Lint(Base):
         self.assertEqual(got, {"no_tabs": [3], "no_brace_comments": [4], "indent_3_spaces": [6], "top_global_path": [1],
                                "cl_setup_module": [10], "header_comment": [1]})
 
+    def test_header_comment_before_database_after_line_60(self):
+        pad = b"# old header\n" * 65
+        ok_src = pad + b"# Modify.........: No.FUN-2612001 261223 by AI\nDATABASE ds\nGLOBALS \"../../../tiptop/config/top.global\"\n"
+        rules_ok = {i["rule"] for i in lint.lint(ok_src, "/u1/toptest/topcust/cap/4gl/x.4gl")["issues"]}
+        self.assertNotIn("header_comment", rules_ok)
+        bad_src = pad + b"DATABASE ds\n# Modify.........: No.FUN-2612001 261223 by AI\n"
+        rules_bad = {i["rule"] for i in lint.lint(bad_src, "/u1/toptest/topcust/cap/4gl/x.4gl")["issues"]}
+        self.assertIn("header_comment", rules_bad)
+
     def test_uses_mirror_copy_first(self):
         self.assertEqual(self.tt.lint("aap/4gl/saapt110.4gl")["checked"], "server")
         self.tt.pull("aap/4gl/saapt110.4gl")

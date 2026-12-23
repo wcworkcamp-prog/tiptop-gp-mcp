@@ -22,7 +22,13 @@ the CLI, run from the project root: `python tiptop.py <tool> key=value ...` (`py
 3. **Edit the local mirror file** with the normal Read/Edit tools (exact, reviewable edits). Keep the
    file's encoding (UTF-8) and its line endings (many sources are CRLF; push keeps each file's style).
    Mark changes with the site's convention: a tag comment such as `#FUN-xxxxxxx` / `#MOD-...` + date + author,
-   following what nearby code does. Then run `lint path=<same path>` (it checks the mirror copy) and fix what
+   following what nearby code does:
+   - **Header note**: append the new modification line at the **last line** of the header comment block
+     (immediately before `DATABASE` / `GLOBALS`, not at the top or middle of the header).
+   - **New `FUNCTION`**: always append newly added `FUNCTION`s at the **end of the `.4gl` file**.
+   - **Author**: default to lowercase `by AI` (e.g. `#FUN-2612001 261223 by AI`); use the specified person
+     only when the user explicitly names one.
+   Then run `lint path=<same path>` (it checks the mirror copy) and fix what
    your own lines caused; leave older findings alone.
 4. **Build**: `build path=<same path>` = push (conflict-checked, backed up) → `r.c2` → `r.l2` for every
    program whose `gal_file` link list contains this object. On errors you get `errors[]` with

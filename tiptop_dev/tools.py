@@ -115,7 +115,8 @@ TOOLS: list[dict[str, Any]] = [
                    "reason": {"type": "string"}}, ["std_path"])},
     {"name": "lint", "fn": "lint", "args": {"path": "path", "env": "env_name", "server": "server", "allow_prod": "allow_prod"},
      "description": "Check a .4gl/.per/.4fd against the site coding standard (tabs, 3-space indent in tagged blocks, { } comments, "
-                    "top.global/cl_setup/WITH FORM in $CUST, header note, NOT NULL/REQUIRED). Checks the local mirror copy if there is one.",
+                    "top.global/cl_setup/WITH FORM in $CUST, header note before DATABASE/GLOBALS, NOT NULL/REQUIRED). Checks the local mirror copy if there is one. "
+                    "Conventions for edits: append header notes at the last line before DATABASE/GLOBALS, put new FUNCTIONs at the end of the file, and default author to lowercase 'by AI' unless specified.",
      "schema": _s({"allow_prod": ALLOW_PROD, "path": PATH, "env": ENV, "server": {"type": "boolean", "default": False,
                                                        "description": "check the server file instead of the mirror copy"}}, ["path"])},
     {"name": "dict", "fn": "dictionary",

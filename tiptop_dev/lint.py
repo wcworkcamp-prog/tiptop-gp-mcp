@@ -6,6 +6,7 @@ import re
 
 _CTRL = re.compile(r"\b(COMBOBOX|CHECKBOX|RADIOGROUP)\b", re.I)
 _HEADER = re.compile(r"#\s*(?:Modify|Date\s*&\s*Author|\d{8}_AI)", re.I)
+_HEADER_END = re.compile(r"^\s*(?:DATABASE|GLOBALS|MAIN|FUNCTION|REPORT)\b", re.I)
 _SETUP = re.compile(r"cl_setup\s*\(\s*[\"'](\w+)[\"']\s*\)", re.I)
 _FORM = re.compile(r"WITH\s+FORM\s+[\"'](\w+)/42f/(\w+)[\"']", re.I)
 TOP_GLOBAL = "../../../tiptop/config/top.global"
@@ -91,8 +92,9 @@ def lint(data: bytes, remote: str, limit: int = 80) -> dict:
         add("error", "top_global_path", f'In $CUST use GLOBALS "{TOP_GLOBAL}"', globals_)
         add("warning", "cl_setup_module", f'cl_setup() module is not "{(cust or "").upper()}"', setup)
         add("info", "with_form_module", "WITH FORM uses a standard form (fine unless the form was customised)", forms)
-        if cust and not any(_HEADER.search(l) for l in lines[:60]):
-            add("warning", "header_comment", "No '# Modify.........:' / '# Date & Author..:' note in the first 60 lines", [1])
+        header_end = next((idx for idx, l in enumerate(lines) if _HEADER_END.match(l)), len(lines))
+        if cust and not any(_HEADER.search(l) for l in lines[:header_end]):
+            add("warning", "header_comment", "No '# Modify.........:' / '# Date & Author..:' note before DATABASE/GLOBALS", [1])
     elif remote.endswith(".per"):
         add("warning", "control_notnull", "COMBOBOX/CHECKBOX/RADIOGROUP should be NOT NULL, REQUIRED",
             [i for i, l in enumerate(lines, 1) if _CTRL.search(strip_code(l))
